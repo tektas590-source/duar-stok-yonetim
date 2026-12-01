@@ -41,7 +41,7 @@ function PolicyEditor({ policy, onClose }) {
         <div>
           <div className="mult-box">
             <label>Dengeli satış fiyatı = KDV hariç alış ×
-              <input type="text" inputMode="decimal" min="1" max="4" step="0.01" value={p.bands.length === 1 ? Math.round((1 + Number(p.bands[0].markup) / 100) * 100) / 100 : ""} placeholder="kademeli" onChange={(e) => { const m = Number(String(e.target.value).replace(",", ".")); if (m > 0) setP({ ...p, bands: [{ upTo: null, markup: Math.round((m - 1) * 10000) / 100 }] }); }} aria-label="Kâr çarpanı" />
+              <input type="number" min="1" max="4" step="0.01" value={p.bands.length === 1 ? Math.round((1 + Number(p.bands[0].markup) / 100) * 100) / 100 : ""} placeholder="kademeli" onChange={(e) => { const m = Number(String(e.target.value).replace(",", ".")); if (m > 0) setP({ ...p, bands: [{ upTo: null, markup: Math.round((m - 1) * 10000) / 100 }] }); }} aria-label="Kâr çarpanı" />
             </label>
             <small className="muted">Uygun ×{p.bands.length === 1 ? (Math.round((1 + (Number(p.bands[0].markup) - Number(p.spread)) / 100) * 100) / 100).toString().replace(".", ",") : "…"} · Kârlı ×{p.bands.length === 1 ? (Math.round((1 + (Number(p.bands[0].markup) + Number(p.spread)) / 100) * 100) / 100).toString().replace(".", ",") : "…"}. Ucuz/pahalı parçaya farklı oran için aşağıya kademe ekleyin.</small>
           </div>
@@ -55,8 +55,8 @@ function PolicyEditor({ policy, onClose }) {
               const ex = example(sample);
               return (
                 <tr key={i}>
-                  <td>{b.upTo === null ? `${money(from)} üstü` : <span className="band-in">{money(from)} – <input type="text" inputMode="decimal" min="1" value={b.upTo} onChange={(e) => setBand(i, { upTo: e.target.value })} aria-label="Üst sınır" /></span>}</td>
-                  <td className="num"><input type="text" inputMode="decimal" min="0" max="300" value={b.markup} onChange={(e) => setBand(i, { markup: e.target.value })} aria-label="Kâr oranı" /></td>
+                  <td>{b.upTo === null ? `${money(from)} üstü` : <span className="band-in">{money(from)} – <input type="number" min="1" value={b.upTo} onChange={(e) => setBand(i, { upTo: e.target.value })} aria-label="Üst sınır" /></span>}</td>
+                  <td className="num"><input type="number" min="0" max="300" value={b.markup} onChange={(e) => setBand(i, { markup: e.target.value })} aria-label="Kâr oranı" /></td>
                   <td className="num muted">{ex ? `${money(sample)} → ${money(ex.dengeli)}` : "—"}</td>
                 </tr>
               );
@@ -70,20 +70,20 @@ function PolicyEditor({ policy, onClose }) {
         <div>
           <h4>Genel ayarlar</h4>
           <div className="form-grid cols-2">
-            <Field label="Uygun / Kârlı farkı (puan)" hint="Uygun = Dengeli − fark, Kârlı = Dengeli + fark"><input type="text" inputMode="decimal" min="0" max="80" value={p.spread} onChange={(e) => setP({ ...p, spread: e.target.value })} /></Field>
-            <Field label="Parça başı en az kâr (₺)" hint="Çok ucuz parçada bile en az bu kadar kazan"><input type="text" inputMode="decimal" min="0" value={p.minProfit} onChange={(e) => setP({ ...p, minProfit: e.target.value })} /></Field>
-            <Field label="Alt sınır (alış + %)" hint="Bunun altı zarar sayılır; uyarı verir"><input type="text" inputMode="decimal" min="0" max="50" value={p.floorPct} onChange={(e) => setP({ ...p, floorPct: e.target.value })} /></Field>
+            <Field label="Uygun / Kârlı farkı (puan)" hint="Uygun = Dengeli − fark, Kârlı = Dengeli + fark"><input type="number" min="0" max="80" value={p.spread} onChange={(e) => setP({ ...p, spread: e.target.value })} /></Field>
+            <Field label="Parça başı en az kâr (₺)" hint="Çok ucuz parçada bile en az bu kadar kazan"><input type="number" min="0" value={p.minProfit} onChange={(e) => setP({ ...p, minProfit: e.target.value })} /></Field>
+            <Field label="Alt sınır (alış + %)" hint="Bunun altı zarar sayılır; uyarı verir"><input type="number" min="0" max="50" value={p.floorPct} onChange={(e) => setP({ ...p, floorPct: e.target.value })} /></Field>
             <Field label="Son satış fiyatını koru" hint="Aralıktaysa müşteriye aynı fiyatı ver"><select value={p.keepLastSale ? "1" : "0"} onChange={(e) => setP({ ...p, keepLastSale: e.target.value === "1" })}><option value="1">Evet</option><option value="0">Hayır</option></select></Field>
           </div>
           <h4>İşçilik</h4>
           <div className="form-grid cols-2">
-            <Field label="Saatlik işçilik ücreti (₺, KDV hariç)"><input type="text" inputMode="decimal" min="0" step="10" value={p.laborRate} onChange={(e) => setP({ ...p, laborRate: e.target.value })} /></Field>
+            <Field label="Saatlik işçilik ücreti (₺, KDV hariç)"><input type="number" min="0" step="10" value={p.laborRate} onChange={(e) => setP({ ...p, laborRate: e.target.value })} /></Field>
           </div>
           <div className="job-edit">
             {p.laborJobs.map((j, i) => (
               <div key={i}>
                 <input value={j.name} onChange={(e) => setP({ ...p, laborJobs: p.laborJobs.map((x, y) => (y === i ? { ...x, name: e.target.value } : x)) })} aria-label="İş adı" />
-                <input type="text" inputMode="decimal" min="0" step="0.25" value={j.hours} onChange={(e) => setP({ ...p, laborJobs: p.laborJobs.map((x, y) => (y === i ? { ...x, hours: e.target.value } : x)) })} aria-label="Saat" />
+                <input type="number" min="0" step="0.25" value={j.hours} onChange={(e) => setP({ ...p, laborJobs: p.laborJobs.map((x, y) => (y === i ? { ...x, hours: e.target.value } : x)) })} aria-label="Saat" />
                 <span className="muted">{money(laborPrice(j.hours, p.laborRate))}</span>
                 <button type="button" className="icon-btn sm danger" onClick={() => setP({ ...p, laborJobs: p.laborJobs.filter((_, y) => y !== i) })} aria-label="Sil"><Icon name="close" size={13} /></button>
               </div>
@@ -92,7 +92,7 @@ function PolicyEditor({ policy, onClose }) {
           </div>
           <h4>Kategoriye özel kâr % <small className="muted">(boş = kademe)</small></h4>
           <div className="policy-cats">{CATEGORY_NAMES.filter((c) => c !== "Diğer").map((c) => (
-            <label key={c}><span>{c}</span><input type="text" inputMode="decimal" min="0" max="300" value={p.categories[c] ?? ""} placeholder="—" onChange={(e) => setP({ ...p, categories: { ...p.categories, [c]: e.target.value } })} /></label>
+            <label key={c}><span>{c}</span><input type="number" min="0" max="300" value={p.categories[c] ?? ""} placeholder="—" onChange={(e) => setP({ ...p, categories: { ...p.categories, [c]: e.target.value } })} /></label>
           ))}</div>
         </div>
       </div>
@@ -131,7 +131,7 @@ export function QuotePage({ params }) {
     const autoList = pr?.history?.sales?.[0]?.list || (item?.price ? Number(item.price) : 0) || 0;
     const list = l.list !== undefined && l.list !== "" ? toAmount(l.list) : autoList;
     const listSource = l.list !== undefined && l.list !== "" ? "elle" : pr?.history?.sales?.[0]?.list ? `son eDMS satışı ${pr.history.sales[0].no}` : item?.price ? "kart satış fiyatı" : "";
-    const price = l.tier === "disc" && list ? priceFromDiscount(list, l.disc) : l.tier === "manual" ? toAmount(l.price) : t ? (l.tier === "rec" ? t.recommended : t[l.tier] ?? t.recommended) : toAmount(l.price);
+    const price = l.tier === "disc" && list ? priceFromDiscount(list, toAmount(l.disc)) : l.tier === "manual" ? toAmount(l.price) : t ? (l.tier === "rec" ? t.recommended : t[l.tier] ?? t.recommended) : toAmount(l.price);
     const disc = list ? discountFor(list, price) : null;
     return { ...l, item, pr, cost, t, price, list, listSource, disc, overList: Boolean(list) && price > list + 0.009, floor: t?.floor || cost, q: toAmount(l.qty) || 1 };
   };
@@ -140,7 +140,7 @@ export function QuotePage({ params }) {
   const laborRows = labor.map((l) => { const price = toAmount(l.rate ?? l.price); return { ...l, q: toAmount(l.hours ?? l.qty) || 0, price, disc: discountFor(policy.laborRate, price) }; });
   const listTotal = rows.reduce((x, r) => x + (r.list || r.price) * r.q, 0) + laborRows.reduce((x, l) => x + policy.laborRate * l.q, 0);
   const totalDisc = listTotal > 0 ? discountFor(listTotal, rows.reduce((x, r) => x + r.price * r.q, 0) + laborRows.reduce((x, l) => x + l.price * l.q, 0)) : null;
-  const addJob = (job) => setLabor((ls) => [...ls, { key: k(), name: job?.name || "", hours: job ? String(job.hours) : "1", rate: String(policy.laborRate) }]);
+  const addJob = (job) => setLabor((ls) => [...ls, { key: k(), name: job?.name || "", hours: job ? String(job.hours) : "1", rate: amountText(policy.laborRate) }]);
   const totals = quoteTotals(rows.map((r) => ({ qty: r.q, price: r.price, cost: r.cost })), laborRows.map((l) => ({ qty: l.q, price: l.price })));
   const below = rows.filter((r) => r.cost > 0 && r.price < r.floor - 0.009);
 
@@ -165,7 +165,7 @@ export function QuotePage({ params }) {
     if (!tg) return;
     const res = fitToTarget(rows.map((r) => ({ key: r.key, qty: r.q, price: r.price, cost: r.cost, floor: r.floor })), laborRows.map((l) => ({ qty: l.q, price: l.price })), tg);
     // eDMS'te liste fiyatının üstüne çıkılamaz; hedef için fiyat liste fiyatında sınırlanır.
-    setLines((ls) => ls.map((l) => { const f = res.lines.find((x) => x.key === l.key); const r = rows.find((x) => x.key === l.key); const p = f && r?.list ? Math.min(f.price, r.list) : f?.price; return f ? { ...l, tier: "manual", price: String(p) } : l; }));
+    setLines((ls) => ls.map((l) => { const f = res.lines.find((x) => x.key === l.key); const r = rows.find((x) => x.key === l.key); const p = f && r?.list ? Math.min(f.price, r.list) : f?.price; return f ? { ...l, tier: "manual", price: amountText(p) } : l; }));
     if (!res.reachable) toast(`Bu toplam alt sınırın altında. Zarar etmeden en düşük: ${money(res.minGross)} (KDV dahil).`, "bad");
   };
   const reset = () => { setHead(blankHead); setLines([]); setLabor([]); setTarget(""); };
@@ -241,7 +241,7 @@ export function QuotePage({ params }) {
                         : <div className="ql-manual">
                             <input value={r.name} onChange={(e) => setLine(r.key, { name: e.target.value })} placeholder="Parça adı" aria-label="Parça adı" />
                             <input value={r.brand} onChange={(e) => setLine(r.key, { brand: e.target.value })} placeholder="Marka" aria-label="Marka" />
-                            <input type="text" inputMode="decimal" min="0" step="0.01" value={r.cost} onChange={(e) => setLine(r.key, { cost: e.target.value })} placeholder="Alış ₺ (KDV hariç)" aria-label="Alış fiyatı" />
+                            <input type="text" inputMode="decimal" min="0" step="0.01" value={lines.find((x) => x.key === r.key)?.cost ?? ""} onChange={(e) => setLine(r.key, { cost: e.target.value })} onBlur={(e) => e.target.value && setLine(r.key, { cost: amountText(toAmount(e.target.value)) })} placeholder="Alış ₺ (KDV hariç)" aria-label="Alış fiyatı" />
                             <select value={r.category} onChange={(e) => setLine(r.key, { category: e.target.value })} aria-label="Kategori"><option value="">Kategori (isteğe bağlı)</option>{CATEGORY_NAMES.map((c) => <option key={c}>{c}</option>)}</select>
                           </div>}
                       <label className="ql-qty"><span>Adet</span><input type="text" inputMode="decimal" min="0" step="any" value={r.qty} onChange={(e) => setLine(r.key, { qty: e.target.value })} /></label>
@@ -256,15 +256,15 @@ export function QuotePage({ params }) {
                         ))}
                         <label className={`tier is-manual ${r.tier === "manual" || (r.tier === "rec" && ![r.t.uygun, r.t.dengeli, r.t.karli].includes(r.t.recommended)) ? "on" : ""}`}>
                           <span>{r.tier === "rec" && r.t.reason === "son satış fiyatı korunuyor" ? "Son satış ★" : "Kendi fiyatın"}</span>
-                          <input type="text" inputMode="decimal" min="0" step="0.01" value={r.tier === "manual" ? lines.find((x) => x.key === r.key)?.price ?? "" : ""} placeholder={money(r.price)} onChange={(e) => setLine(r.key, { tier: "manual", price: e.target.value })} aria-label="Kendi fiyatın" />
+                          <input type="text" inputMode="decimal" min="0" step="0.01" value={r.tier === "manual" ? lines.find((x) => x.key === r.key)?.price ?? "" : ""} placeholder={money(r.price)} onChange={(e) => setLine(r.key, { tier: "manual", price: e.target.value })} onBlur={(e) => e.target.value && setLine(r.key, { tier: "manual", price: amountText(toAmount(e.target.value)) })} aria-label="Kendi fiyatın" />
                         </label>
                       </div>
                     ) : <p className="muted ql-need">Fiyat önerisi için alış fiyatını girin{!r.item ? "" : " (bu kartta alış kaydı yok)"}.</p>}
                     <div className={`edms-row ${r.overList ? "is-over" : ""}`}>
                       <span className="edms-tag">eDMS</span>
-                      <label><span>Liste fiyatı (iş emri)</span><input type="text" inputMode="decimal" min="0" step="0.01" value={lines.find((x) => x.key === r.key)?.list ?? ""} placeholder={r.list ? money(r.list) : "eDMS birim fiyatı"} onChange={(e) => setLine(r.key, { list: e.target.value })} aria-label="eDMS liste fiyatı" /></label>
+                      <label><span>Liste fiyatı (iş emri)</span><input type="text" inputMode="decimal" min="0" step="0.01" value={lines.find((x) => x.key === r.key)?.list ?? ""} placeholder={r.list ? money(r.list) : "eDMS birim fiyatı"} onChange={(e) => setLine(r.key, { list: e.target.value })} onBlur={(e) => e.target.value && setLine(r.key, { list: amountText(toAmount(e.target.value)) })} aria-label="eDMS liste fiyatı" /></label>
                       <label><span>İskonto %</span><input type="text" inputMode="decimal" min="0" max="100" step="0.01" value={r.tier === "disc" ? lines.find((x) => x.key === r.key)?.disc ?? "" : r.disc === null || r.disc === undefined ? "" : amountText(r.disc, 0)} disabled={!r.list} onChange={(e) => setLine(r.key, { tier: "disc", disc: e.target.value })} aria-label="İskonto yüzdesi" /></label>
-                      <p>{!r.list ? "Liste fiyatını girin; iskonto otomatik hesaplanır." : r.overList ? <><Icon name="alert" size={13} /> Teklif liste fiyatının üstünde; eDMS'te iskontoyla verilemez. <button type="button" className="link-btn" onClick={() => setLine(r.key, { tier: "manual", price: String(r.list) })}>Liste fiyatına çek</button></> : <>eDMS'te <b>%<Amt value={r.disc} digits={0}>{amountText(r.disc, 0)}</Amt></b> iskonto gir → <Amt value={priceFromDiscount(r.list, r.disc)} /> · liste <Amt value={r.list} />{r.listSource ? <small> · liste: {r.listSource}</small> : null}</>}</p>
+                      <p>{!r.list ? "Liste fiyatını girin; iskonto otomatik hesaplanır." : r.overList ? <><Icon name="alert" size={13} /> Teklif liste fiyatının üstünde; eDMS'te iskontoyla verilemez. <button type="button" className="link-btn" onClick={() => setLine(r.key, { tier: "manual", price: amountText(r.list) })}>Liste fiyatına çek</button></> : <>eDMS'te <b>%<Amt value={r.disc} digits={0}>{amountText(r.disc, 0)}</Amt></b> iskonto gir → <Amt value={priceFromDiscount(r.list, r.disc)} /> · liste <Amt value={r.list} />{r.listSource ? <small> · liste: {r.listSource}</small> : null}</>}</p>
                     </div>
                     <footer>
                       <span>Alış <b><Amt value={r.cost} /></b></span>
@@ -285,8 +285,8 @@ export function QuotePage({ params }) {
               <div key={l.key} className="labor-row">
                 <input value={l.name} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, name: e.target.value } : x)))} placeholder="Yapılacak iş" aria-label="İşçilik adı" list="quote-jobs" />
                 <input type="text" inputMode="decimal" min="0" step="0.25" value={l.hours ?? l.qty ?? ""} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, hours: e.target.value } : x)))} aria-label="Saat" />
-                <input type="text" inputMode="decimal" min="0" step="1" value={l.rate ?? l.price ?? ""} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: e.target.value } : x)))} aria-label="Saat ücreti" />
-                <input type="text" inputMode="decimal" min="0" max="100" step="0.01" value={l.disc === null || l.disc === undefined ? "" : amountText(l.disc, 0)} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: String(priceFromDiscount(policy.laborRate, e.target.value)) } : x)))} aria-label="İşçilik iskonto yüzdesi" title={`eDMS saat ücreti ${money(policy.laborRate)} üzerinden iskonto`} className={l.price > policy.laborRate ? "warn" : ""} />
+                <input type="text" inputMode="decimal" min="0" step="1" value={l.rate ?? l.price ?? ""} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: e.target.value } : x)))} onBlur={(e) => e.target.value && setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: amountText(toAmount(e.target.value)) } : x)))} aria-label="Saat ücreti" />
+                <input type="text" inputMode="decimal" min="0" max="100" step="0.01" value={l.disc === null || l.disc === undefined ? "" : amountText(l.disc, 0)} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: amountText(priceFromDiscount(policy.laborRate, toAmount(e.target.value))) } : x)))} aria-label="İşçilik iskonto yüzdesi" title={`eDMS saat ücreti ${money(policy.laborRate)} üzerinden iskonto`} className={l.price > policy.laborRate ? "warn" : ""} />
                 <strong className="num"><Amt value={laborPrice(l.q, l.price)} /></strong>
                 <button type="button" className="icon-btn sm danger" onClick={() => setLabor((ls) => ls.filter((x) => x.key !== l.key))} aria-label="Sil"><Icon name="close" size={14} /></button>
               </div>
