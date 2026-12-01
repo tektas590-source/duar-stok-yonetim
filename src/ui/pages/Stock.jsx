@@ -8,7 +8,7 @@ import { reservedMap } from "../../core/plans.js";
 import { CATEGORY_NAMES, isUncategorized, suggestCategory } from "../../core/categorize.js";
 import { LEVEL_LABEL, abcClasses, filterItems, level, stockSeries, summarize, usageMap } from "../../core/stock.js";
 import { MOVE_LABEL } from "../../core/ledger.js";
-import { dateLabel, money, moneyShort, qty } from "../../core/format.js";
+import { dateLabel, money, moneyShort, qty, toAmount } from "../../core/format.js";
 import { downloadRows } from "../excel.js";
 
 const SORTS = [["level", "Duruma göre"], ["name", "Parça adı"], ["sku", "Stok kodu"], ["stock", "Stok miktarı"], ["value", "Stok değeri"], ["price", "Satış fiyatı"], ["updated", "Son işlem"]];
@@ -164,7 +164,7 @@ function PriceSection({ item }) {
   if (!pr) return null;
   const price = item.price === null || item.price === undefined ? null : Number(item.price);
   const save = (v) => run(() => store.patchItem(item.id, { price: Math.round(Number(v) * 100) / 100 }), `Satış fiyatı ${money(v)} (KDV hariç) olarak kaydedildi.`);
-  const customNet = Number(String(custom).replace(",", ".")) || 0;
+  const customNet = toAmount(custom);
   return (
     <section className="dsec price-sec">
       <div className="dsec-head"><h3>Fiyat</h3><span>Tutarlar KDV hariç</span></div>
@@ -178,7 +178,7 @@ function PriceSection({ item }) {
       <p className="kdv-line">KDV dahil · alış <b>{money(pr.lastCost * 1.2)}</b>{price !== null ? <> · kayıtlı satış <b className={price < pr.lastCost * 1.2 ? "bad" : ""}>{money(price * 1.2)}</b></> : null}{pr.suggestedGross ? <> · önerilen <b>{money(pr.suggestedGross)}</b></> : null}</p>
       <div className="quick-row">
         {pr.suggested ? <Button variant="primary" icon="check" onClick={() => save(pr.suggested)} disabled={price === pr.suggested}>Öneriyi satış fiyatı yap</Button> : null}
-        <input type="number" min="0" step="0.01" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={price !== null ? `Kayıtlı: ${price}` : "Kendi fiyatın"} aria-label="Satış fiyatı" />
+        <input type="text" inputMode="decimal" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={price !== null ? `Kayıtlı: ${price}` : "Kendi fiyatın"} aria-label="Satış fiyatı" />
         <Button icon="edit" disabled={!customNet} onClick={() => save(customNet).then((ok) => ok && setCustom(""))}>Kaydet</Button>
       </div>
       {customNet && pr.lastCost ? <small className="muted">KDV dahil {money(customNet * 1.2)} · güncel alışa göre kâr %{Math.round(((customNet - pr.lastCost) / customNet) * 100)}</small> : null}

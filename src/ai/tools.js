@@ -10,8 +10,8 @@ import { normalizePolicy } from "../core/pricePolicy.js";
 const DAY = 86400000;
 const r2 = (v) => round(Number(v) || 0, 2);
 
-function range(from, to) {
-  const end = to || todayKey();
+function range(from, to, now = Date.now()) {
+  const end = to || todayKey(new Date(now));
   const start = from || `${end.slice(0, 7)}-01`;
   return [start, end];
 }
@@ -233,7 +233,7 @@ export function runTool(name, args, data, now = Date.now()) {
       return { adet: sugg.length, tahminiSiparisTutari: r2(sugg.reduce((x, s) => x + s.value, 0)), parcalar: sugg.slice(0, 40).map((s) => ({ sku: s.item.sku, ad: s.item.name, stok: s.stock, kritik: s.item.minimum, durum: LEVEL_LABEL[level(s.item)], onerilenSiparis: s.suggest, sonAlis: r2(s.item.lastCost || s.item.cost), tutar: s.value })) };
     }
     case "satis_raporu": {
-      const rng = range(a.baslangic, a.bitis);
+      const rng = range(a.baslangic, a.bitis, now);
       const { t, docs } = salesAgg(data.issues, rng);
       const byCustomer = new Map();
       docs.forEach((d) => { const k = d.customer || "Tezgah"; const c = byCustomer.get(k) || { musteri: k, belge: 0, ciro: 0 }; c.belge += 1; c.ciro += d.totals.net; byCustomer.set(k, c); });
@@ -245,7 +245,7 @@ export function runTool(name, args, data, now = Date.now()) {
       };
     }
     case "alis_raporu": {
-      const rng = range(a.baslangic, a.bitis);
+      const rng = range(a.baslangic, a.bitis, now);
       const docs = live(data.invoices).filter((d) => inRange(d, rng));
       const bySup = new Map(); const byItem = new Map();
       docs.forEach((d) => {
@@ -279,7 +279,7 @@ export function runTool(name, args, data, now = Date.now()) {
       return { adet: list.length, toplamGiris: r2(list.filter((m) => m.qty > 0).reduce((x, m) => x + m.qty, 0)), toplamCikis: r2(list.filter((m) => m.qty < 0).reduce((x, m) => x - m.qty, 0)), hareketler: list.slice(0, 30).map((m) => ({ tarih: m.date, sku: m.sku, ad: m.name, islem: MOVE_LABEL[m.type], miktar: m.qty, once: m.stockBefore, sonra: m.stockAfter, belge: m.refNo || m.note || null, kullanici: m.actor })) };
     }
     case "en_cok_satanlar": {
-      const rng = range(a.baslangic, a.bitis);
+      const rng = range(a.baslangic, a.bitis, now);
       const docs = live(data.issues).filter((d) => inRange(d, rng));
       const map = new Map(); const labor = new Map();
       docs.forEach((d) => {

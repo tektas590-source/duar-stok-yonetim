@@ -416,3 +416,17 @@ test("eDMS Detay Faaliyet Raporu → work orders → vehicle memory", async () =
   assert.equal(searchVehicles(c, "W0VEDYHZ3SJ111111")[0].key, v.key);
   assert.throws(() => parseDetailReport([["x"]]));
 });
+
+test("TR amount parsing and copy format", async () => {
+  const { toAmount, amountText } = await import("../src/core/format.js");
+  assert.equal(toAmount("9.179,835"), 9179.835);
+  assert.equal(toAmount("9.179"), 9179);
+  assert.equal(toAmount("1.234.567,5"), 1234567.5);
+  assert.equal(toAmount("9179,83"), 9179.83);
+  assert.equal(toAmount("9179.83"), 9179.83);
+  assert.equal(toAmount("₺ 7.260,00"), 7260);
+  assert.equal(amountText(9179.835), "9.179,835");
+  assert.equal(amountText(9112), "9.112,00");
+  assert.equal(amountText(8.55, 0), "8,55");
+  assert.equal(amountText(5, 0), "5");
+});

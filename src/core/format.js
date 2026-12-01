@@ -21,6 +21,20 @@ export function toNumber(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
+// Tutar okuma (TR öncelikli): "9.179,835" → 9179.835, "9.179" → 9179 (nokta binlik), "9179.83" → 9179.83.
+export function toAmount(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  const text = String(value ?? "").trim().replace(/\s/g, "").replace(/₺|TL/gi, "");
+  if (/^-?\d{1,3}(\.\d{3})+$/.test(text)) return Number(text.replace(/\./g, "")) || 0;
+  return toNumber(text);
+}
+
+// Kopyalanacak / yazılacak tutar: "9.179,835" (binlik nokta, ondalık virgül, en çok 3 hane, ₺ yok).
+export function amountText(value, minDigits = 2) {
+  const n = Number(value) || 0;
+  return n.toLocaleString("tr-TR", { minimumFractionDigits: minDigits, maximumFractionDigits: 3 });
+}
+
 // Stok kodu: karşılaştırma için küçük harf + kırpılmış.
 export function skuKey(sku) {
   return String(sku || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("tr");

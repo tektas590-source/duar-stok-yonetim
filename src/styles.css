@@ -990,3 +990,5 @@ td.num.stack { text-align: right; } td.num.stack > * { justify-content: flex-end
 .kdv-line { margin: 0; font-size: 12px; color: var(--text-3); }
 .kdv-line b { color: var(--text); } .kdv-line b.bad { color: var(--bad); }
 .veh-jobs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; } .veh-jobs > b { width: 100%; font-size: 12px; color: var(--text-3); }
+.amt { cursor: copy; border-radius: 4px; padding: 0 2px; margin: 0 -2px; transition: background 0.15s, color 0.15s; }
+.amt:hover { background: var(--accent-soft); color: var(--accent); }
