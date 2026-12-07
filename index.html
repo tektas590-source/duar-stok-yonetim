@@ -1,6 +1,18 @@
 <!doctype html>
 <html lang="tr" data-theme="dark">
   <head>
+    <script>
+      // Yapay zekâ güvenlik doğrulaması (App Check / reCAPTCHA) yalnızca asıl adrese tanımlı:
+      // eski/kısa Vercel adresinden açılırsa aynı sayfaya asıl adreste yönlendir.
+      (function () {
+        var MAIN = "duar-stok-yonetim-9pzc.vercel.app";
+        var h = location.hostname;
+        if (h !== MAIN && /^duar-stok-yonetim(-[a-z0-9-]+)?\.vercel\.app$/.test(h) && !/-git-|-[a-z0-9]{9}-/.test(h)) {
+          location.replace("https://" + MAIN + location.pathname + location.search + location.hash);
+        }
+      })();
+    </script>
+
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0a0b0e" />
