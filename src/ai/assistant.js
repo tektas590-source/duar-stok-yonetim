@@ -7,7 +7,7 @@ import { runTool, systemPrompt, TOOL_SPECS } from "./tools.js";
 import { cleanHistory } from "./history.js";
 
 // Kasım 2026 itibarıyla bu projede çalıştığı doğrulanan modeller (2.5 serisi kapatıldı).
-const MODELS = ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"];
+const MODELS = ["gemini-3.6-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"];
 const STORE_KEY = "duar-ai-model";
 let modelIndex = (() => { try { const i = MODELS.indexOf(localStorage.getItem(STORE_KEY)); return i >= 0 ? i : 0; } catch { return 0; } })();
 
