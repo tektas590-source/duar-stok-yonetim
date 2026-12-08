@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Button, Empty, Field, Icon, PageHead } from "../kit.jsx";
 import { useApp } from "../context.js";
-import { amountText, looseKey, money, qty, round, toAmount } from "../../core/format.js";
+import { amountText, dateLabel, looseKey, money, qty, round, toAmount } from "../../core/format.js";
 import { DEFAULT_POLICY, discountFor, fitToTarget, laborPrice, normalizePolicy, priceFromDiscount, quoteTotals, roundPrice, tierPrices, TIERS } from "../../core/pricePolicy.js";
 import { CATEGORY_NAMES } from "../../core/categorize.js";
 import { nextPlanNo } from "../../core/plans.js";
@@ -105,6 +105,43 @@ function PolicyEditor({ policy, onClose }) {
   );
 }
 
+export const QUOTE_STATUS = { given: "Verildi", accepted: "Onaylandı", rejected: "Reddedildi" };
+
+// Kayıtlı teklifler: ara, aç, durumunu değiştir.
+function SavedQuotes({ quotes, onOpen, onClose }) {
+  const { store, run } = useApp();
+  const [q, setQ] = useState("");
+  const [st, setSt] = useState("all");
+  const list = quotes.filter((x) => (st === "all" || x.status === st) && (!q.trim() || `${x.no} ${x.head?.plate} ${x.head?.customer} ${x.head?.vehicle} ${(x.lines || []).map((l) => `${l.sku} ${l.name}`).join(" ")}`.toLocaleLowerCase("tr").includes(q.trim().toLocaleLowerCase("tr")) || norm(x.head?.plate).includes(norm(q))));
+  return (
+    <section className="panel pad saved-quotes">
+      <div className="panel-head"><h3>Kayıtlı teklifler <small className="muted">{quotes.length}</small></h3><button type="button" className="icon-btn sm" onClick={onClose} aria-label="Kapat"><Icon name="close" size={14} /></button></div>
+      <div className="toolbar">
+        <div className="plan-seg">{[["all", "Tümü"], ...Object.entries(QUOTE_STATUS)].map(([kk, label]) => <button key={kk} type="button" className={st === kk ? "on" : ""} onClick={() => setSt(kk)}>{label} <b>{kk === "all" ? quotes.length : quotes.filter((x) => x.status === kk).length}</b></button>)}</div>
+        <label className="search"><Icon name="search" size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Plaka, müşteri, araç, parça veya teklif no…" aria-label="Teklif ara" /></label>
+      </div>
+      {list.length ? (
+        <div className="table-scroll">
+          <table className="table">
+            <thead><tr><th>TEKLİF</th><th>MÜŞTERİ · ARAÇ</th><th className="num">KALEM</th><th className="num">TOPLAM (KDV DAHİL)</th><th className="num">KÂR</th><th>DURUM</th><th /></tr></thead>
+            <tbody>{list.map((x) => (
+              <tr key={x.id} className="row" onClick={() => onOpen(x)}>
+                <td className="stack"><span className="mono strong">{x.no}</span><small>{dateLabel(String(x.createdAt).slice(0, 10))}</small></td>
+                <td className="stack"><span>{x.head?.plate || "—"} · {x.head?.customer || "Müşteri yok"}</span><small>{x.head?.vehicle || ""}</small></td>
+                <td className="num">{(x.lines || []).length + (x.labor || []).length}</td>
+                <td className="num strong">{money(x.totals?.gross)}</td>
+                <td className="num">{money(x.totals?.profit)}</td>
+                <td onClick={(e) => e.stopPropagation()}><select className={`qstat is-${x.status}`} value={x.status} onChange={(e) => run(() => store.setQuoteStatus(x.id, e.target.value), `${x.no}: ${QUOTE_STATUS[e.target.value]}`)} aria-label="Teklif durumu">{Object.entries(QUOTE_STATUS).map(([kk, label]) => <option key={kk} value={kk}>{label}</option>)}</select></td>
+                <td><Button icon="edit" onClick={(e) => { e.stopPropagation(); onOpen(x); }}>Aç</Button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <Empty icon="receipt" title={quotes.length ? "Aramaya uyan teklif yok" : "Henüz kayıtlı teklif yok"} text={quotes.length ? null : "Teklifi hazırlayıp sağdaki \"Teklifi kaydet\" ile saklayın."} />}
+    </section>
+  );
+}
+
 export function QuotePage({ params }) {
   const { data, store, run, toast, go } = useApp();
   const policy = usePolicy(data);
@@ -112,6 +149,8 @@ export function QuotePage({ params }) {
   const items = data.items.filter((i) => !i.archived);
   const draft = loadDraft();
   const [head, setHead] = useState(draft?.head || blankHead);
+  const [qid, setQid] = useState(draft?.qid || null); // açık olan kayıtlı teklif
+  const [showSaved, setShowSaved] = useState(false);
   const [lines, setLines] = useState(draft?.lines || []);
   const [labor, setLabor] = useState(draft?.labor || []);
   const [pick, setPick] = useState("");
@@ -119,7 +158,7 @@ export function QuotePage({ params }) {
   const [showPolicy, setShowPolicy] = useState(Boolean(params?.policy));
   const plateModels = useMemo(() => buildCompat(data.issues, [], data.workorders).plateModels, [data.issues, data.workorders]);
 
-  useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify({ head, lines, labor })); } catch { /* yoksay */ } }, [head, lines, labor]);
+  useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify({ head, lines, labor, qid })); } catch { /* yoksay */ } }, [head, lines, labor, qid]);
 
   // Satırın güncel seviyeleri (stok kartından ya da elle girilen alıştan).
   const calc = (l) => {
@@ -168,7 +207,30 @@ export function QuotePage({ params }) {
     setLines((ls) => ls.map((l) => { const f = res.lines.find((x) => x.key === l.key); const r = rows.find((x) => x.key === l.key); const p = f && r?.list ? Math.min(f.price, r.list) : f?.price; return f ? { ...l, tier: "manual", price: amountText(p) } : l; }));
     if (!res.reachable) toast(`Bu toplam alt sınırın altında. Zarar etmeden en düşük: ${money(res.minGross)} (KDV dahil).`, "bad");
   };
-  const reset = () => { setHead(blankHead); setLines([]); setLabor([]); setTarget(""); };
+  const reset = () => { setHead(blankHead); setLines([]); setLabor([]); setTarget(""); setQid(null); };
+  const savedQuotes = data.quotes || [];
+  const current = qid ? savedQuotes.find((q) => q.id === qid) : null;
+  const nextQuoteNo = () => { const n = savedQuotes.map((q) => Number(String(q.no || "").replace(/\D/g, "")) || 0).reduce((a, b) => Math.max(a, b), 0); return `TK-${String(n + 1).padStart(4, "0")}`; };
+  // Teklifi kaydet: o anki fiyatlar sabitlenir (sonradan alış değişse de teklif aynı kalır).
+  const saveQuote = async () => {
+    const payload = {
+      id: qid || undefined, no: current?.no || nextQuoteNo(), head,
+      lines: rows.map((r) => ({ itemId: r.item?.id || null, sku: r.item?.sku || r.sku || "", name: r.item?.name || r.name || "", brand: r.brand || "", category: r.item?.category || r.category || "", qty: r.q, cost: round(r.cost, 3), list: r.list ? round(r.list, 3) : null, disc: r.disc ?? null, price: round(r.price, 3) })),
+      labor: laborRows.filter((l) => l.name || l.price).map((l) => ({ name: l.name || "", hours: l.q, rate: round(l.price, 3), disc: l.disc ?? null })),
+      totals: { ...totals, discount: totalDisc },
+    };
+    let saved = null;
+    const ok = await run(async () => { saved = await store.saveQuote(payload).catch((error) => { if (/permission|insufficient/i.test(error?.message || "")) throw new Error("Teklif kaydedilemedi: Firebase kuralına \"quotes\" izni eklenmeli."); throw error; }); }, qid ? `${payload.no} güncellendi.` : `${payload.no} kaydedildi.`);
+    if (ok && saved) setQid(saved.id);
+  };
+  // Kayıtlı teklifi düzenleyiciye yükle (fiyatlar kaydedildiği gibi gelir).
+  const openQuote = (q) => {
+    setHead({ ...blankHead, ...(q.head || {}) });
+    setLines((q.lines || []).map((l) => { const has = l.itemId && items.some((i) => i.id === l.itemId); return { key: k(), itemId: has ? l.itemId : null, sku: l.sku, name: l.name, brand: l.brand || "", category: l.category || "", cost: has ? undefined : amountText(l.cost), qty: String(l.qty), tier: "manual", price: amountText(l.price), ...(l.list ? { list: amountText(l.list) } : {}) }; }));
+    setLabor((q.labor || []).map((l) => ({ key: k(), name: l.name, hours: String(l.hours).replace(".", ","), rate: amountText(l.rate) })));
+    setQid(q.id); setTarget(""); setShowSaved(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const text = () => {
     const ls = [
@@ -207,8 +269,10 @@ export function QuotePage({ params }) {
   return (
     <div className="page">
       <PageHead eyebrow="FİYAT" title="Fiyat teklifi" text="Parçaları ekle; her biri için Uygun, Dengeli ve Kârlı fiyatı gör. Kârını ve zarar sınırını anında takip et, müşteriye söyleyeceğin toplama göre ayarla."
-        actions={<><Button icon="edit" onClick={() => setShowPolicy(!showPolicy)}>Kâr kuralları</Button>{lines.length || labor.length ? <Button icon="undo" onClick={reset}>Temizle</Button> : null}</>} />
+        actions={<><Button icon="receipt" onClick={() => setShowSaved(!showSaved)}>Kayıtlı teklifler{savedQuotes.length ? <b className="btn-badge">{savedQuotes.length}</b> : null}</Button><Button icon="edit" onClick={() => setShowPolicy(!showPolicy)}>Kâr kuralları</Button>{lines.length || labor.length ? <Button icon="undo" onClick={reset}>Temizle</Button> : null}</>} />
       {showPolicy ? <PolicyEditor policy={policy} onClose={() => setShowPolicy(false)} /> : null}
+      {showSaved ? <SavedQuotes quotes={savedQuotes} onOpen={openQuote} onClose={() => setShowSaved(false)} /> : null}
+      {current ? <p className="quote-editing"><Icon name="receipt" size={15} /><span><b>{current.no}</b> açık · {QUOTE_STATUS[current.status] || current.status} · {dateLabel(String(current.createdAt).slice(0, 10))}. Değişiklikleri "Teklifi güncelle" ile kaydedin.</span><button type="button" className="link-btn" onClick={reset}>Yeni teklif</button></p> : null}
 
       <div className="quote-layout">
         <div className="quote-main">
@@ -331,7 +395,8 @@ export function QuotePage({ params }) {
               {rows.length ? <small className="muted">Zarar etmeden en düşük toplam: {money(roundPrice(quoteTotals(rows.map((r) => ({ qty: r.q, price: r.floor, cost: r.cost })), laborRows.map((l) => ({ qty: l.q, price: l.price }))).gross))}</small> : null}
             </form>
             <div className="qs-actions">
-              <Button variant="primary" icon="clipboard" disabled={!rows.length && !labor.length} onClick={toPlan}>Ön tespit olarak kaydet</Button>
+              <Button variant="primary" icon="check" disabled={!rows.length && !labor.length} onClick={saveQuote}>{qid ? `Teklifi güncelle (${current?.no || ""})` : "Teklifi kaydet"}</Button>
+              <Button icon="clipboard" disabled={!rows.length && !labor.length} onClick={toPlan}>Ön tespit olarak kaydet</Button>
               <Button icon="receipt" disabled={!rows.length && !labor.length} onClick={print}>Yazdır</Button>
               <Button icon="out" disabled={!rows.length && !labor.length} onClick={copy}>WhatsApp metni kopyala</Button>
             </div>

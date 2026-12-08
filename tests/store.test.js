@@ -182,3 +182,16 @@ test("plans: invoice flag, sold plans stay waiting until parts and invoices arri
   await store.setPlanStatus(p.id, "cancelled");
   assert.equal(tabOf(), "cancelled");
 });
+
+test("quotes: save, update keeps number, status", async () => {
+  const store = createMemoryStore();
+  const q = await store.saveQuote({ no: "TK-0001", head: { plate: "55 A 1", customer: "Ali" }, lines: [{ sku: "X", name: "Balata", qty: 1, cost: 100, price: 142 }], labor: [], totals: { gross: 170.4 } });
+  assert.equal(q.status, "given");
+  const u = await store.saveQuote({ id: q.id, no: "TK-0099", head: { plate: "55 A 1" }, lines: [], labor: [], totals: { gross: 0 } });
+  assert.equal(u.no, "TK-0001");
+  assert.equal(u.createdAt, q.createdAt);
+  await store.setQuoteStatus(q.id, "accepted");
+  const s = state(store);
+  assert.equal(s.quotes.length, 1);
+  assert.equal(s.quotes[0].status, "accepted");
+});

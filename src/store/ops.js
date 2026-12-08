@@ -134,6 +134,34 @@ export function createOps(runTx, getActor) {
     },
 
     // eDMS iş emirleri (Detay Faaliyet Raporu): araç-parça hafızası için. Aynı iş emri tekrar gelirse güncellenir.
+    // Fiyat teklifi kaydı (oluştur / güncelle). Stoğa dokunmaz.
+    async saveQuote(input) {
+      return runTx(async (tx) => {
+        const { now, actor } = meta();
+        const id = input.id || `q_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const existing = input.id ? await tx.get("quotes", id) : null;
+        const next = {
+          ...(existing || { createdAt: now, createdBy: actor, status: "given" }),
+          id, no: existing?.no || input.no || id,
+          head: input.head || {}, lines: input.lines || [], labor: input.labor || [], totals: input.totals || {},
+          note: input.note ?? existing?.note ?? "", updatedAt: now, updatedBy: actor,
+        };
+        tx.set("quotes", id, next);
+        return next;
+      });
+    },
+
+    async setQuoteStatus(id, status) {
+      return runTx(async (tx) => {
+        const doc = await tx.get("quotes", id);
+        if (!doc) throw new Error("Teklif bulunamadı.");
+        const { now, actor } = meta();
+        const next = { ...doc, status, statusAt: now, statusBy: actor, updatedAt: now };
+        tx.set("quotes", id, next);
+        return next;
+      });
+    },
+
     async importWorkOrders(orders) {
       const list = (orders || []).filter((o) => o.no);
       let done = 0;

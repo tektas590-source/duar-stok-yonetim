@@ -992,3 +992,13 @@ td.num.stack { text-align: right; } td.num.stack > * { justify-content: flex-end
 .veh-jobs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; } .veh-jobs > b { width: 100%; font-size: 12px; color: var(--text-3); }
 .amt { cursor: copy; border-radius: 4px; padding: 0 2px; margin: 0 -2px; transition: background 0.15s, color 0.15s; }
 .amt:hover { background: var(--accent-soft); color: var(--accent); }
+
+/* Kayıtlı teklifler */
+.saved-quotes { display: grid; gap: 12px; margin-bottom: 16px; }
+.saved-quotes .table tbody tr { cursor: pointer; }
+.qstat { height: 30px; padding: 0 8px; font-size: 12px; font-weight: 700; border-radius: 99px; }
+.qstat.is-accepted { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.qstat.is-rejected { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+.qstat.is-given { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.quote-editing { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: var(--r-sm); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); font-size: 13px; }
+.quote-editing svg { color: var(--accent); flex: 0 0 auto; } .quote-editing span { flex: 1; }
