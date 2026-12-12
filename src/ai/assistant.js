@@ -46,7 +46,12 @@ const TOOL_LABEL = {
 
 export function friendlyError(error) {
   const m = String(error?.message || error || "");
-  if (/App Check|appCheck|app-check/i.test(m)) return `Güvenlik doğrulaması (App Check) bu cihazda başarısız oldu. Sayfayı yenileyip tekrar deneyin. Sürerse: reklam engelleyici / gizli mod kapalı olsun ve siteyi ${typeof location !== "undefined" ? location.host : "asıl adres"} yerine duar-stok-yonetim-9pzc.vercel.app adresinden açın.`;
+  if (/App Check|appCheck|app-check/i.test(m)) {
+    const host = typeof location !== "undefined" ? location.host : "";
+    const code = (m.match(/appCheck\/[a-z-]+/i) || [])[0] || m.replace(/^App Check:\s*/i, "").slice(0, 90);
+    const where = host && host !== "duar-stok-yonetim-9pzc.vercel.app" ? ` Siteyi ${host} yerine duar-stok-yonetim-9pzc.vercel.app adresinden açın.` : "";
+    return `Güvenlik doğrulaması (App Check) bu cihazda başarısız oldu. Sayfayı yenileyip tekrar deneyin; reklam engelleyici / gizli mod / VPN kapalı olsun.${where} (Ayrıntı: ${code} · ${host})`;
+  }
   if (/SERVICE_DISABLED|has not been used|is disabled|API_NOT_ENABLED|not been enabled/i.test(m)) return "Yapay zekâ servisi Firebase projesinde henüz açık değil.";
   if (/PERMISSION_DENIED|403/i.test(m)) return "Yapay zekâ servisine erişim izni yok (403).";
   if (/quota|RESOURCE_EXHAUSTED|429/i.test(m)) return "Ücretsiz yapay zekâ kotası şu an dolu; bir dakika sonra tekrar deneyin.";

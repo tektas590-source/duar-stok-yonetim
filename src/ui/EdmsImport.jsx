@@ -38,7 +38,7 @@ export function EdmsImport({ defaultTypes = ["purchase"] }) {
       setOpen(new Set(result.invoices.length === 1 ? [result.invoices[0].no] : []));
     } catch (error) {
       console.error(error);
-      setParsed({ invoices: [], errors: ["Excel dosyası okunamadı. eDMS → Fatura Raporu (WDMR010) ekranından \"Excel'e Aktar\" ile alınan dosyayı seçin."] });
+      setParsed({ invoices: [], errors: ["Excel dosyası okunamadı. eDMS → Fatura Raporu (WDMR010) ekranından \"Excel'e Aktar\" ile alınan dosyayı seçin.", `Ayrıntı: ${error?.message || error}`] });
     } finally { setBusy(false); }
   }
 
@@ -47,8 +47,10 @@ export function EdmsImport({ defaultTypes = ["purchase"] }) {
 
   async function commit() {
     setBusy(true);
+    let res = null;
     try {
-      const res = await store.importEdms(chosen);
+      res = await store.importEdms(chosen);
+      setResults(res);
       // Alış geldiyse, daha önce "stokta yoktu" diye kaydedilen satış kalemlerini stoktan düş.
       let settled = [];
       if (res.some((r) => r.ok && r.doc?.kind === "purchase")) {
@@ -56,19 +58,26 @@ export function EdmsImport({ defaultTypes = ["purchase"] }) {
         settled = await store.settleShortages(open);
       }
       // eDMS'ten gelen satışın plakasıyla açık ön tespit varsa kapat.
-      const soldPlates = new Set(res.filter((r) => r.ok && r.doc?.kind === "issue" && r.doc.plate).map((r) => r.doc.plate.replace(/\s+/g, "").toLocaleUpperCase("tr")));
-      const closePlans = (data.plans || []).filter((p) => p.status === "open" && p.plate && soldPlates.has(p.plate.replace(/\s+/g, "").toLocaleUpperCase("tr")));
+      const plateKey = (v) => String(v || "").replace(/\s+/g, "").toLocaleUpperCase("tr");
+      const soldDocs = res.filter((r) => r.ok && r.doc?.kind === "issue" && plateKey(r.doc.plate)).map((r) => r.doc);
+      const soldPlates = new Set(soldDocs.map((d) => plateKey(d.plate)));
+      const closePlans = (data.plans || []).filter((p) => p.status === "open" && plateKey(p.plate) && soldPlates.has(plateKey(p.plate)));
       for (const p of closePlans) {
-        const doc = res.find((r) => r.ok && r.doc?.kind === "issue" && r.doc.plate.replace(/\s+/g, "").toLocaleUpperCase("tr") === p.plate.replace(/\s+/g, "").toLocaleUpperCase("tr")).doc;
+        const doc = soldDocs.find((d) => plateKey(d.plate) === plateKey(p.plate));
+        if (!doc) continue;
         try { await store.setPlanStatus(p.id, "done", { issueId: doc.id, issueNo: doc.no }); } catch (error) { console.error(error); }
       }
       if (closePlans.length) toast(`${closePlans.length} ön tespit eDMS satışıyla kapatıldı (${closePlans.map((p) => p.plate).join(", ")}).`, "ok");
-      setResults(res);
       if (settled.length) toast(`${settled.length} satışta stokta olmayan kalemler artık stoktan düşüldü (${settled.flatMap((x) => x.items).map((x) => x.sku).slice(0, 4).join(", ")}${settled.flatMap((x) => x.items).length > 4 ? "…" : ""}).`, "ok");
       const ok = res.filter((r) => r.ok).length;
       const filled = res.filter((r) => r.ok && r.backfill).length;
       toast(ok ? `${ok - filled ? `${ok - filled} fatura işlendi` : ""}${ok - filled && filled ? ", " : ""}${filled ? `${filled} kayıtlı satış güncellendi` : ""}${res.length - ok ? `, ${res.length - ok} hata` : ""}.` : "Faturalar işlenemedi.", ok ? "ok" : "bad");
       setSelected(new Set());
+    } catch (error) {
+      console.error(error);
+      const msg = error?.message || String(error);
+      toast(res ? `Faturalar kaydedildi ama sonraki adımda hata oldu: ${msg}` : `Faturalar işlenemedi: ${msg}`, "bad");
+      if (!res) setResults([{ no: "Hata", ok: false, error: msg }]);
     } finally { setBusy(false); }
   }
 
