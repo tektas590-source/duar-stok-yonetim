@@ -270,6 +270,8 @@ textarea { resize: vertical; }
 .stats-row.clickable .stat { cursor: pointer; transition: border-color 0.2s, background 0.2s; }
 .stats-row.clickable .stat.active { border-color: var(--accent); background: var(--accent-soft); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.kpis-2 { margin-top: 12px; }
+.kpi-note { margin: 10px 2px 0; font-size: 12.5px; line-height: 1.5; }
 .kpi { padding: 16px 18px; border-radius: var(--r-lg); border: 1px solid var(--line); background: linear-gradient(160deg, var(--surface-2), var(--surface)); text-align: left; opacity: 0; transform: translateY(14px); animation: rise 0.7s var(--ease) calc(0.1s + var(--i) * 80ms) forwards; transition: border-color 0.25s, box-shadow 0.25s, transform 0.25s var(--ease); }
 .kpi:hover { border-color: var(--line-2); box-shadow: var(--shadow-sm); transform: translateY(-2px); }
 .kpi span { display: block; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }

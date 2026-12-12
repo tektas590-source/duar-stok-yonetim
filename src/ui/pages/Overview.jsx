@@ -159,6 +159,10 @@ export function ReportsPage() {
   const sales = issues.reduce((s, d) => s + d.totals.net, 0);
   const laborTotal = issues.reduce((s, d) => s + (d.totals.laborNet || 0), 0);
   const profit = issues.reduce((s, d) => s + (d.totals.profit || 0), 0);
+  const partSales = sales - laborTotal;
+  const partProfit = profit - laborTotal;
+  const partCost = partSales - partProfit;
+  const purchases = invoices.reduce((s, d) => s + d.totals.net, 0);
   const maxTop = Math.max(1, ...top.map((t) => Math.max(0, t[topSort])));
   const maxSup = Math.max(1, ...suppliers.map((t) => t.net));
   return (
@@ -166,12 +170,17 @@ export function ReportsPage() {
       <PageHead eyebrow="ANALİZ" title="Raporlar" text="Satış, kârlılık, tedarikçi ve kategori dağılımı." actions={
         <select value={range} onChange={(e) => setRange(e.target.value)} aria-label="Dönem"><option value="7">Son 7 gün</option><option value="30">Son 30 gün</option><option value="90">Son 90 gün</option><option value="365">Son 1 yıl</option><option value="all">Tüm zamanlar</option></select>} />
       <div className="kpis">
-        <Kpi i={0} label="Toplam ciro · KDV hariç" value={sales} sub={`${issues.length} belge`} />
-        <Kpi i={1} label="Parça satışı" value={sales - laborTotal} sub="stoktan çıkan parçalar" />
-        <Kpi i={2} label="İşçilik" value={laborTotal} sub={sales ? `cironun %${Math.round((laborTotal / sales) * 100)}'i` : "—"} />
-        <Kpi i={3} label="Brüt kâr" value={profit} tone={profit >= 0 ? "ok" : "bad"} sub={sales ? `marj %${Math.round((profit / sales) * 100)}` : "—"} />
-        <Kpi i={4} label="Alış · KDV hariç" value={invoices.reduce((s, d) => s + d.totals.net, 0)} sub={`${invoices.length} fatura`} />
+        <Kpi i={0} label="Toplam ciro · KDV hariç" value={sales} sub={`${issues.length} belge · parça + işçilik`} />
+        <Kpi i={1} label="Parça satışı" value={partSales} sub="müşteriye satılan parçalar" />
+        <Kpi i={2} label="Satılan parçaların maliyeti" value={partCost} sub="o parçaları kaça almıştın" />
+        <Kpi i={3} label="Parça kârı" value={partProfit} tone={partProfit >= 0 ? "ok" : "bad"} sub={partSales ? `satış − maliyet · marj %${Math.round((partProfit / partSales) * 100)}` : "satış − maliyet"} />
       </div>
+      <div className="kpis kpis-2">
+        <Kpi i={4} label="İşçilik" value={laborTotal} sub={sales ? `cironun %${Math.round((laborTotal / sales) * 100)}'i · tamamı kâr` : "tamamı kâr"} />
+        <Kpi i={5} label="Toplam brüt kâr" value={profit} tone={profit >= 0 ? "ok" : "bad"} sub={sales ? `parça kârı + işçilik · marj %${Math.round((profit / sales) * 100)}` : "parça kârı + işçilik"} />
+        <Kpi i={6} label="Alış · KDV hariç" value={purchases} sub={`${invoices.length} fatura · kâra girmez, bir kısmı rafta`} />
+      </div>
+      <p className="kpi-note muted">Kâr hesabına yalnızca <b>satılan</b> parçaların alış maliyeti girer. Alış faturalarının tamamı düşülmez; satılmayan parçalar stokta bekler. Kira, maaş gibi giderler dahil değildir.</p>
       <div className="dash-grid">
         <section className="panel pad span-2">
           <div className="panel-head top-head">
