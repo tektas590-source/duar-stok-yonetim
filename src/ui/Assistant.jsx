@@ -56,7 +56,13 @@ export function Assistant({ open, setOpen }) {
     setMessages((m) => [...m, { role: "user", text: q }]);
     setBusy(true); setStep("Düşünüyor"); setDraft("");
     try {
-      const { ask } = await import("../ai/assistant.js");
+      const { ask } = await import("../ai/assistant.js").catch((error) => {
+        if (/dynamically imported module|Importing a module script failed/i.test(String(error?.message))) {
+          try { if (Date.now() - Number(sessionStorage.getItem("duar-chunk-reload") || 0) > 30000) { sessionStorage.setItem("duar-chunk-reload", String(Date.now())); window.location.reload(); } } catch { window.location.reload(); }
+          throw new Error("Uygulama güncellendi, sayfa yenileniyor… Yenilenmezse F5'e basın.");
+        }
+        throw error;
+      });
       const answer = await ask(history, q, () => dataRef.current, (s) => setStep(s), (t) => { setStep("Yazıyor"); setDraft((d) => d + t); });
       setMessages((m) => [...m, { role: "model", text: answer || "Bir yanıt üretemedim, soruyu farklı sorar mısın?" }]);
     } catch (error) {
