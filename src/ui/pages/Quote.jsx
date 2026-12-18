@@ -150,7 +150,7 @@ function GroupToggle({ value, onChange }) {
   return <button type="button" className={`grp-toggle ${rec ? "is-rec" : ""}`} onClick={() => onChange(rec ? "required" : "recommended")} title="Zorunlu / önerilen arasında değiştir">{rec ? "Önerilen" : "Zorunlu"}</button>;
 }
 
-function TemplatePanel({ templates, onApply, onSaveCurrent, onDelete, onClose, canSave }) {
+function TemplatePanel({ templates, onApply, onSaveCurrent, onDelete, onClose, canSave, isOwner }) {
   const [name, setName] = useState("");
   return (
     <section className="panel pad tpl-panel">
@@ -167,21 +167,21 @@ function TemplatePanel({ templates, onApply, onSaveCurrent, onDelete, onClose, c
             </ul>
             <div className="tpl-actions">
               <Button variant="primary" icon="plus" onClick={() => onApply(t)}>Teklife ekle</Button>
-              <button type="button" className="link-btn danger" onClick={() => onDelete(t)}>Sil</button>
+              {isOwner ? <button type="button" className="link-btn danger" onClick={() => onDelete(t)}>Sil</button> : null}
             </div>
           </article>
         ))}
       </div>
-      <form className="tpl-save" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onSaveCurrent(name.trim()); setName(""); } }}>
+      {isOwner ? <form className="tpl-save" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onSaveCurrent(name.trim()); setName(""); } }}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Şu anki teklifi şablon olarak kaydet: ad yazın (ör. 1.6 HDi bakım)" disabled={!canSave} aria-label="Şablon adı" />
         <Button type="submit" icon="check" disabled={!canSave || !name.trim()}>Şablon yap</Button>
-      </form>
+      </form> : <p className="muted">Yeni şablonu yalnızca yönetici kaydedebilir.</p>}
     </section>
   );
 }
 
 export function QuotePage({ params }) {
-  const { data, store, run, toast, go } = useApp();
+  const { data, store, run, toast, go, isOwner } = useApp();
   const policy = usePolicy(data);
   const pricing = usePricing(data);
   const items = data.items.filter((i) => !i.archived);
@@ -353,9 +353,9 @@ export function QuotePage({ params }) {
   return (
     <div className="page">
       <PageHead eyebrow="FİYAT" title="Fiyat teklifi" text="Parçaları ekle; her biri için Uygun, Dengeli ve Kârlı fiyatı gör. Kârını ve zarar sınırını anında takip et, müşteriye söyleyeceğin toplama göre ayarla."
-        actions={<><Button icon="clipboard" onClick={() => setShowTpl(!showTpl)}>Şablonlar</Button><Button icon="receipt" onClick={() => setShowSaved(!showSaved)}>Kayıtlı teklifler{savedQuotes.length ? <b className="btn-badge">{savedQuotes.length}</b> : null}</Button><Button icon="edit" onClick={() => setShowPolicy(!showPolicy)}>Kâr kuralları</Button>{lines.length || labor.length ? <Button icon="undo" onClick={reset}>Temizle</Button> : null}</>} />
-      {showPolicy ? <PolicyEditor policy={policy} onClose={() => setShowPolicy(false)} /> : null}
-      {showTpl ? <TemplatePanel templates={templates} onApply={applyTemplate} onSaveCurrent={saveCurrentAsTemplate} onDelete={deleteTemplate} onClose={() => setShowTpl(false)} canSave={rows.length > 0 || laborRows.length > 0} /> : null}
+        actions={<><Button icon="clipboard" onClick={() => setShowTpl(!showTpl)}>Şablonlar</Button><Button icon="receipt" onClick={() => setShowSaved(!showSaved)}>Kayıtlı teklifler{savedQuotes.length ? <b className="btn-badge">{savedQuotes.length}</b> : null}</Button>{isOwner ? <Button icon="edit" onClick={() => setShowPolicy(!showPolicy)}>Kâr kuralları</Button> : null}{lines.length || labor.length ? <Button icon="undo" onClick={reset}>Temizle</Button> : null}</>} />
+      {showPolicy && isOwner ? <PolicyEditor policy={policy} onClose={() => setShowPolicy(false)} /> : null}
+      {showTpl ? <TemplatePanel templates={templates} onApply={applyTemplate} onSaveCurrent={saveCurrentAsTemplate} onDelete={deleteTemplate} onClose={() => setShowTpl(false)} canSave={rows.length > 0 || laborRows.length > 0} isOwner={isOwner} /> : null}
       {showSaved ? <SavedQuotes quotes={savedQuotes} onOpen={openQuote} onClose={() => setShowSaved(false)} /> : null}
       {current ? <p className="quote-editing"><Icon name="receipt" size={15} /><span><b>{current.no}</b> açık · {QUOTE_STATUS[current.status] || current.status} · {dateLabel(String(current.createdAt).slice(0, 10))}. Değişiklikleri "Teklifi güncelle" ile kaydedin.</span><button type="button" className="link-btn" onClick={reset}>Yeni teklif</button></p> : null}
 

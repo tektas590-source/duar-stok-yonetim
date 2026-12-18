@@ -12,12 +12,15 @@ import { VehiclesPage } from "./pages/Vehicles.jsx";
 import { PlansPage } from "./pages/Plans.jsx";
 import { QuotePage } from "./pages/Quote.jsx";
 import { ManagementPage } from "./pages/Management.jsx";
-import { firebaseConfigured, hasAccess, logOut, OWNER_EMAIL, watchAuth } from "../firebase.js";
+import { firebaseConfigured, getAccess, logOut, OWNER_EMAIL, watchAuth } from "../firebase.js";
+import { canSee, homePage, isFloor, normRole, ROLES } from "../core/workshop.js";
+import { WorkshopPage } from "./pages/Workshop.jsx";
 import { level } from "../core/stock.js";
 import { planReadiness, planTab, reservedMap } from "../core/plans.js";
 
 const NAV = [
   ["genel", "Genel bakış", "grid"],
+  ["atolye", "Atölye", "car"],
   ["yonetim", "Yönetim", "bolt"],
   ["stok", "Stok", "box"],
   ["alis", "Alış faturaları", "inbox"],
@@ -31,7 +34,7 @@ const NAV = [
   ["rapor", "Raporlar", "chart"],
   ["ayarlar", "Ayarlar", "users"],
 ];
-const PAGES = { genel: DashboardPage, yonetim: ManagementPage, stok: StockPage, alis: PurchasesPage, satis: IssuesPage, teklif: QuotePage, tespit: PlansPage, arac: VehiclesPage, hareket: MovementsPage, sayim: CountPage, siparis: OrdersPage, rapor: ReportsPage, ayarlar: SettingsPage };
+const PAGES = { genel: DashboardPage, atolye: WorkshopPage, yonetim: ManagementPage, stok: StockPage, alis: PurchasesPage, satis: IssuesPage, teklif: QuotePage, tespit: PlansPage, arac: VehiclesPage, hareket: MovementsPage, sayim: CountPage, siparis: OrdersPage, rapor: ReportsPage, ayarlar: SettingsPage };
 
 // Sinematik sayfa geçişi: perde açılır, ışık çizgisi süpürür, sayfa adı
 // büyük harflerle belirip kaybolur. Tıklamaları engellemez.
@@ -62,9 +65,11 @@ function useTheme() {
   return [theme, () => setTheme(theme === "dark" ? "light" : "dark")];
 }
 
-function Shell({ store, user }) {
+function Shell({ store, user, role: rawRole }) {
+  const role = normRole(rawRole);
+  const nav = NAV.filter(([id]) => canSee(role, id));
   const [data, setData] = useState({ ready: false, items: [], movements: [], invoices: [], issues: [] });
-  const [route, setRoute] = useState({ page: readRoute(), params: null, n: 0 });
+  const [route, setRoute] = useState(() => { const p = readRoute(); return { page: canSee(normRole(rawRole), p) ? p : homePage(normRole(rawRole)), params: null, n: 0 }; });
   const [toasts, setToasts] = useState([]);
   const [navOpen, setNavOpen] = useState(false);
   const [theme, toggleTheme] = useTheme();
@@ -72,7 +77,7 @@ function Shell({ store, user }) {
 
   useEffect(() => store.subscribe(setData, (e) => toast(`Veri okunamadı: ${e.message}`, "bad")), [store]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const onHash = () => setRoute((r) => (readRoute() === r.page ? r : { page: readRoute(), params: null, n: r.n + 1 }));
+    const onHash = () => setRoute((r) => { const p = canSee(role, readRoute()) ? readRoute() : homePage(role); return p === r.page ? r : { page: p, params: null, n: r.n + 1 }; });
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -86,15 +91,16 @@ function Shell({ store, user }) {
     try { await fn(); if (success) toast(success, "ok"); return true; }
     catch (error) { console.error(error); toast(error.message || "İşlem tamamlanamadı.", "bad"); return false; }
   }, [toast]);
-  const go = useCallback((page, params = null) => {
+  const go = useCallback((pageIn, params = null) => {
+    const page = canSee(role, pageIn) ? pageIn : homePage(role);
     setRoute((r) => ({ page, params, n: r.n + 1 }));
     if (window.location.hash !== `#/${page}`) window.history.pushState(null, "", `#/${page}`);
     setNavOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
+  }, [role]);
 
   const isOwner = (user?.email || "").toLowerCase() === OWNER_EMAIL || store.kind === "memory";
-  const ctx = useMemo(() => ({ data, store, user, isOwner, toast, run, go }), [data, store, user, isOwner, toast, run, go]);
+  const ctx = useMemo(() => ({ data, store, user, role, isOwner, toast, run, go }), [data, store, user, role, isOwner, toast, run, go]);
   const openPlans = useMemo(() => {
     const plans = data.plans || [];
     const reserved = reservedMap(plans, data.items);
@@ -117,9 +123,9 @@ function Shell({ store, user }) {
             <span className="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 6h9a10 10 0 0 1 0 20H7z" fill="none" stroke="currentColor" strokeWidth="3" /><path d="M12 12h4a4 4 0 0 1 0 8h-4z" fill="currentColor" /></svg></span>
             <span><strong>DUAR</strong><small>STOK YÖNETİM</small></span>
           </div>
-          <button type="button" className="ai-nav" onClick={() => { setAiOpen(true); setNavOpen(false); }}><Icon name="spark" size={17} /><span>Duar Asistan</span><kbd>Ctrl K</kbd></button>
+          {!isFloor(role) ? <button type="button" className="ai-nav" onClick={() => { setAiOpen(true); setNavOpen(false); }}><Icon name="spark" size={17} /><span>Duar Asistan</span><kbd>Ctrl K</kbd></button> : null}
           <nav>
-            {NAV.map(([id, label, icon]) => (
+            {nav.map(([id, label, icon]) => (
               <button key={id} type="button" className={`nav ${route.page === id ? "active" : ""}`} onClick={() => go(id)}>
                 <Icon name={icon} size={17} /><span>{label}</span>
                 {id === "stok" && attention ? <b className="nav-badge">{attention}</b> : null}
@@ -131,7 +137,7 @@ function Shell({ store, user }) {
           </nav>
           <div className="side-foot">
             {store.kind === "memory" ? <span className="demo-tag">DEMO · veriler kaydedilmez</span> : null}
-            <div className="me"><span className="me-avatar">{(user?.email || "D").slice(0, 1).toUpperCase()}</span><span className="me-mail">{user?.email}</span></div>
+            <div className="me"><span className="me-avatar">{(user?.email || "D").slice(0, 1).toUpperCase()}</span><span className="me-mail">{user?.email}<small>{ROLES[role].label}</small></span></div>
             <div className="side-actions">
               <button type="button" className="icon-btn" onClick={toggleTheme} aria-label={theme === "dark" ? "Açık tema" : "Koyu tema"}><Icon name={theme === "dark" ? "sun" : "moon"} size={16} /></button>
               {store.kind === "firestore" ? <button type="button" className="icon-btn" onClick={logOut} aria-label="Çıkış yap"><Icon name="logout" size={16} /></button> : null}
@@ -154,7 +160,7 @@ function Shell({ store, user }) {
             </>
           )}
         </main>
-        {data.ready ? <Assistant open={aiOpen} setOpen={setAiOpen} /> : null}
+        {data.ready && !isFloor(role) ? <Assistant open={aiOpen} setOpen={setAiOpen} /> : null}
         <div className="toasts" aria-live="polite">
           {toasts.map((t) => <div key={t.id} className={`toast toast-${t.tone}`}><Icon name={t.tone === "bad" ? "alert" : "check"} size={16} />{t.message}</div>)}
         </div>
@@ -164,7 +170,7 @@ function Shell({ store, user }) {
 }
 
 export function App({ createStore, demo }) {
-  const [auth, setAuth] = useState({ state: demo ? "ready" : "loading", user: demo ? { email: "demo@duar.local" } : null });
+  const [auth, setAuth] = useState({ state: demo ? "ready" : "loading", user: demo ? { email: "demo@duar.local" } : null, role: "yonetici" });
   const store = useMemo(() => (auth.state === "ready" ? createStore(auth.user) : null), [auth.state, auth.user, createStore]);
 
   useEffect(() => {
@@ -174,7 +180,8 @@ export function App({ createStore, demo }) {
       if (!user) { setAuth({ state: "signedout", user: null }); return; }
       if (!user.emailVerified) { setAuth({ state: "verify", user }); return; }
       setAuth({ state: "checking", user });
-      setAuth({ state: (await hasAccess(user)) ? "ready" : "noaccess", user });
+      const acc = await getAccess(user);
+      setAuth({ state: acc.ok ? "ready" : "noaccess", user, role: acc.role });
     });
   }, [demo]);
 
@@ -182,8 +189,8 @@ export function App({ createStore, demo }) {
   if (auth.state === "loading" || auth.state === "checking") screen = <div className="splash"><span className="loader" /><strong>DUAR</strong></div>;
   else if (auth.state === "setup") screen = <SetupScreen />;
   else if (auth.state === "signedout") screen = <LoginScreen />;
-  else if (auth.state === "verify") screen = <VerifyScreen user={auth.user} onChecked={async (u) => setAuth({ state: (await hasAccess(u)) ? "ready" : "noaccess", user: u })} />;
+  else if (auth.state === "verify") screen = <VerifyScreen user={auth.user} onChecked={async (u) => { const acc = await getAccess(u); setAuth({ state: acc.ok ? "ready" : "noaccess", user: u, role: acc.role }); }} />;
   else if (auth.state === "noaccess") screen = <NoAccessScreen user={auth.user} />;
-  else screen = <Shell store={store} user={auth.user} />;
+  else screen = <Shell store={store} user={auth.user} role={auth.role} />;
   return <>{screen}<CarIntro /></>;
 }

@@ -58,7 +58,7 @@ function Meter({ item }) {
 }
 
 function ItemDrawer({ item, onClose, onEdit }) {
-  const { data, store, run, go } = useApp();
+  const { data, store, run, go, isOwner } = useApp();
   const [amount, setAmount] = useState(1);
   const series = useMemo(() => stockSeries(item, data.movements, { days: 60 }).map((p) => p.value), [item, data.movements]);
   const moves = useMemo(() => data.movements.filter((m) => m.itemId === item.id).slice(0, 50), [item, data.movements]);
@@ -103,7 +103,7 @@ function ItemDrawer({ item, onClose, onEdit }) {
                 <Button icon="minus" disabled={Number(item.stock) < q} onClick={() => run(() => store.adjust(item.id, -q, "Elle düzeltme"), `${qty(q)} ${item.unit} düşüldü.`)}>Düş</Button>
                 <Button icon="plus" onClick={() => run(() => store.adjust(item.id, q, "Elle düzeltme"), `${qty(q)} ${item.unit} eklendi.`)}>Ekle</Button>
                 <Button variant="primary" icon="out" onClick={() => { close(); go("satis", { itemId: item.id }); }}>Satış yap</Button>
-                <Button icon="edit" onClick={() => { close(); onEdit(item); }}>Düzenle</Button>
+                {isOwner ? <Button icon="edit" onClick={() => { close(); onEdit(item); }}>Düzenle</Button> : null}
               </div>
               <small className="muted">Düş/Ekle fatura dışı düzeltmedir; hareket geçmişine adınızla kaydedilir.</small>
             </section>
@@ -156,7 +156,7 @@ function ReservedNote({ item }) {
 
 // Fiyat: son alış/satış, alış değişimi, güncel alışa göre önerilen satış fiyatı.
 function PriceSection({ item }) {
-  const { data, store, run } = useApp();
+  const { data, store, run, isOwner } = useApp();
   const pricing = usePricing(data);
   const { go } = useApp();
   const pr = pricing.get(item.id);
@@ -176,11 +176,11 @@ function PriceSection({ item }) {
         <div className="is-suggest"><span>Önerilen satış</span><strong>{pr.suggested ? money(pr.suggested) : "—"}</strong><small>{pr.suggested ? `KDV dahil ${money(pr.suggestedGross)} · %${pr.markup} kâr (${pr.markupSource})` : "Alış fiyatı gerekli"}</small></div>
       </div>
       <p className="kdv-line">KDV dahil · alış <b>{money(pr.lastCost * 1.2)}</b>{price !== null ? <> · kayıtlı satış <b className={price < pr.lastCost * 1.2 ? "bad" : ""}>{money(price * 1.2)}</b></> : null}{pr.suggestedGross ? <> · önerilen <b>{money(pr.suggestedGross)}</b></> : null}</p>
-      <div className="quick-row">
+      {isOwner ? <div className="quick-row">
         {pr.suggested ? <Button variant="primary" icon="check" onClick={() => save(pr.suggested)} disabled={price === pr.suggested}>Öneriyi satış fiyatı yap</Button> : null}
         <input type="text" inputMode="decimal" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={price !== null ? `Kayıtlı: ${price}` : "Kendi fiyatın"} aria-label="Satış fiyatı" />
         <Button icon="edit" disabled={!customNet} onClick={() => save(customNet).then((ok) => ok && setCustom(""))}>Kaydet</Button>
-      </div>
+      </div> : <small className="muted">Satış fiyatını yalnızca yönetici değiştirebilir.</small>}
       {customNet && pr.lastCost ? <small className="muted">KDV dahil {money(customNet * 1.2)} · güncel alışa göre kâr %{Math.round(((customNet - pr.lastCost) / customNet) * 100)}</small> : null}
       {pr.history.purchases.length + pr.history.sales.length > 1 ? (
         <div className="price-hist">
@@ -191,7 +191,7 @@ function PriceSection({ item }) {
       {pr.tiers ? (
         <div className="tier-row">
           {[["uygun", "Uygun"], ["dengeli", "Dengeli"], ["karli", "Kârlı"]].map(([k, l]) => (
-            <button key={k} type="button" className={`tier is-${k} ${pr.tiers[k] === price ? "on" : ""}`} onClick={() => save(pr.tiers[k])} title={`Satış fiyatı olarak kaydet (%${pr.tiers.markups[k]} kâr)`}>
+            <button key={k} type="button" className={`tier is-${k} ${pr.tiers[k] === price ? "on" : ""}`} onClick={() => isOwner && save(pr.tiers[k])} title={`Satış fiyatı olarak kaydet (%${pr.tiers.markups[k]} kâr)`}>
               <span>{l}</span><strong>{money(pr.tiers[k])}</strong><small>%{pr.tiers.markups[k]} · KDV dahil {money(Math.round(pr.tiers[k] * 120) / 100)}</small>
             </button>
           ))}
@@ -268,7 +268,7 @@ function CategorizeModal({ onClose }) {
 }
 
 export function StockPage({ params }) {
-  const { data, store, run, go } = useApp();
+  const { data, store, run, go, isOwner } = useApp();
   const [query, setQuery] = useState(params?.q || "");
   const [lvl, setLvl] = useState(params?.lvl || "all");
   const [category, setCategory] = useState("all");
@@ -322,10 +322,10 @@ export function StockPage({ params }) {
   return (
     <div className="page">
       <PageHead eyebrow="STOK TAKİP" title="Stok" text="Tüm stok kartları, seviyeler ve hareketler tek ekranda." actions={<>
-        <Button icon="grid" onClick={() => setCatOpen(true)}>Kategorilere ayır{uncategorized ? <b className="btn-badge">{uncategorized}</b> : null}</Button>
+        {isOwner ? <Button icon="grid" onClick={() => setCatOpen(true)}>Kategorilere ayır{uncategorized ? <b className="btn-badge">{uncategorized}</b> : null}</Button> : null}
         <Button icon="download" onClick={exportExcel} disabled={!list.length}>Excel</Button>
         <Button icon="inbox" onClick={() => go("alis")}>Alış faturası</Button>
-        <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>Stok kartı</Button>
+        {isOwner ? <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>Stok kartı</Button> : null}
       </>} />
       <StockHero summary={summary} lvl={lvl} setLvl={setLvl} />
       {priceAlerts.length ? (
@@ -392,8 +392,8 @@ export function StockPage({ params }) {
                       <td className="num">{money(Math.max(0, Number(item.stock) || 0) * cost)}</td>
                       <td><span className={`badge badge-${lv}`}><i />{LEVEL_LABEL[lv]}</span></td>
                       <td><div className="row-actions">
-                        <button type="button" className="icon-btn sm" onClick={() => setEditing(item)} aria-label={`${item.name} düzenle`}><Icon name="edit" size={14} /></button>
-                        <button type="button" className="icon-btn sm danger" onClick={() => run(() => store.patchItem(item.id, { archived: !item.archived }), item.archived ? "Kart arşivden çıkarıldı." : "Kart arşivlendi.")} aria-label={item.archived ? "Arşivden çıkar" : "Arşivle"}><Icon name={item.archived ? "undo" : "archive"} size={14} /></button>
+                        {isOwner ? <><button type="button" className="icon-btn sm" onClick={() => setEditing(item)} aria-label={`${item.name} düzenle`}><Icon name="edit" size={14} /></button>
+                        <button type="button" className="icon-btn sm danger" onClick={() => run(() => store.patchItem(item.id, { archived: !item.archived }), item.archived ? "Kart arşivden çıkarıldı." : "Kart arşivlendi.")} aria-label={item.archived ? "Arşivden çıkar" : "Arşivle"}><Icon name={item.archived ? "undo" : "archive"} size={14} /></button></> : null}
                         <span className="go" aria-hidden="true"><Icon name="chevron" size={14} /></span>
                       </div></td>
                     </tr>

@@ -91,14 +91,19 @@ export async function reloadUser() {
 
 // Erişim: yönetici e-postası veya yöneticinin eklediği e-postalar.
 export async function hasAccess(user) {
-  if (!user?.email || !user.emailVerified) return false;
+  return (await getAccess(user)).ok;
+}
+
+// Erişim ve rol: rol, yalnızca yöneticinin yazabildiği allowedUsers kaydında durur.
+export async function getAccess(user) {
+  if (!user?.email || !user.emailVerified) return { ok: false, role: null };
   const email = user.email.toLowerCase();
-  if (email === OWNER_EMAIL) return true;
+  if (email === OWNER_EMAIL) return { ok: true, role: "yonetici" };
   try {
     const snap = await getDoc(doc(db, "allowedUsers", email));
-    return snap.exists();
+    return snap.exists() ? { ok: true, role: snap.data().role || "yonetici" } : { ok: false, role: null };
   } catch {
-    return false;
+    return { ok: false, role: null };
   }
 }
 
@@ -107,10 +112,12 @@ export async function listAllowedUsers() {
   return snap.docs.map((d) => d.data()).sort((a, b) => String(a.email).localeCompare(String(b.email)));
 }
 
-export async function allowUser(email, actor) {
+export async function allowUser(email, actor, role = null, name = "") {
   const clean = String(email || "").trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) throw new Error("Geçerli bir e-posta girin.");
-  await setDoc(doc(db, "allowedUsers", clean), { email: clean, addedBy: actor, addedAt: new Date().toISOString() });
+  const prev = await getDoc(doc(db, "allowedUsers", clean));
+  const base = prev.exists() ? prev.data() : { email: clean, addedBy: actor, addedAt: new Date().toISOString() };
+  await setDoc(doc(db, "allowedUsers", clean), { ...base, ...(role ? { role } : {}), ...(name ? { name } : {}), updatedAt: new Date().toISOString() });
 }
 
 export async function removeUser(email) {

@@ -5,6 +5,7 @@
 import { planAddServices, planAdjust, planCount, planIssue, planPurchase, planReverse, planSettleShortages, newItem } from "../core/ledger.js";
 import { docIdFromNumber, itemIdFromSku, todayKey } from "../core/format.js";
 import { toIssueInput, toPurchaseInput } from "../core/edms.js";
+import { applyTimer, qcDone, QC_ITEMS } from "../core/workshop.js";
 
 const makeId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
@@ -175,13 +176,18 @@ export function createOps(runTx, getActor) {
 
     // Alacak / vade ve zimmet kayıtları (kind: "receivable" | "asset").
     async saveMgmt(kind, input) {
-      if (!["receivable", "asset"].includes(kind)) throw new Error("Geçersiz kayıt türü.");
+      if (!["receivable", "asset", "staff", "note"].includes(kind)) throw new Error("Geçersiz kayıt türü.");
       return runTx(async (tx) => {
         const { now, actor } = meta();
-        const id = input.id || `${kind === "receivable" ? "a" : "z"}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const id = input.id || `${{ receivable: "a", asset: "z", staff: "p", note: "n" }[kind]}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
         const existing = input.id ? await tx.get("mgmt", id) : null;
         const clean = (v) => String(v ?? "").trim();
-        const body = kind === "receivable" ? {
+        const body = kind === "staff" ? {
+          name: clean(input.name), role: ["usta", "cirak", "danisman", "yonetici"].includes(input.role) ? input.role : "usta",
+          email: clean(input.email).toLowerCase(), phone: clean(input.phone), skills: existing?.skills || input.skills || {},
+        } : kind === "note" ? {
+          title: clean(input.title), body: String(input.body ?? "").trim(), tag: clean(input.tag),
+        } : kind === "receivable" ? {
           party: clean(input.party), type: clean(input.type) || "filo", docNo: clean(input.docNo), plate: clean(input.plate).toLocaleUpperCase("tr"),
           amount: Math.max(0, Number(input.amount) || 0), paidAmount: Math.max(0, Number(input.paidAmount) || 0),
           date: clean(input.date), dueDate: clean(input.dueDate), approvalCode: clean(input.approvalCode), note: clean(input.note),
@@ -193,8 +199,113 @@ export function createOps(runTx, getActor) {
         if (kind === "receivable" && !body.party) throw new Error("Cari / filo adını girin.");
         if (kind === "receivable" && !body.amount) throw new Error("Tutarı girin.");
         if (kind === "asset" && !body.name) throw new Error("Takım / cihaz adını girin.");
+        if (kind === "staff" && !body.name) throw new Error("Personelin adını girin.");
+        if (kind === "note" && !body.title) throw new Error("Not başlığını girin.");
         const next = { ...(existing || { createdAt: now, createdBy: actor }), id, kind, ...body, archived: Boolean(input.archived), updatedAt: now, updatedBy: actor };
         tx.set("mgmt", id, next);
+        return next;
+      });
+    },
+
+    // Çırak yetkinliği: bir iş için seviye (0–3), onaylayan kişiyle.
+    async setSkill(staffId, jobName, level, note = "") {
+      return runTx(async (tx) => {
+        const doc = await tx.get("mgmt", staffId);
+        if (!doc || doc.kind !== "staff") throw new Error("Personel bulunamadı.");
+        const { now, actor } = meta();
+        const skills = { ...(doc.skills || {}), [jobName]: { level: Math.max(0, Math.min(3, Number(level) || 0)), at: now, by: actor, note: String(note || "").trim() } };
+        const next = { ...doc, skills, updatedAt: now };
+        tx.set("mgmt", staffId, next);
+        return next;
+      });
+    },
+
+    // Atölye iş kartı (araç → usta → durum). Görevler: işçilik kalemleri + FRT (standart saat).
+    async saveJob(input) {
+      return runTx(async (tx) => {
+        const { now, actor } = meta();
+        const id = input.id || `j_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const existing = input.id ? await tx.get("jobs", id) : null;
+        const clean = (v) => String(v ?? "").trim();
+        const oldTasks = existing?.tasks || [];
+        const tasks = (input.tasks || []).filter((t) => clean(t.name)).map((t) => {
+          const prev = oldTasks.find((o) => o.key && o.key === t.key);
+          return { key: t.key || Math.random().toString(36).slice(2, 9), name: clean(t.name), frt: Math.max(0, Number(t.frt) || 0), segments: prev?.segments || t.segments || [], done: prev?.done ?? Boolean(t.done), doneAt: prev?.doneAt || t.doneAt || null };
+        });
+        if (!clean(input.plate)) throw new Error("Plakayı girin.");
+        const next = {
+          ...(existing || { createdAt: now, createdBy: actor, status: "waiting", qc: { checks: {} }, notes: [] }),
+          id, no: existing?.no || clean(input.no) || id,
+          plate: clean(input.plate).replace(/\s+/g, " ").toLocaleUpperCase("tr"), customer: clean(input.customer), phone: clean(input.phone), vehicle: clean(input.vehicle),
+          complaint: clean(input.complaint), assignee: clean(input.assignee) || null, helper: clean(input.helper) || null,
+          promised: clean(input.promised), planId: input.planId || existing?.planId || null, tasks,
+          comeback: input.comeback && clean(input.comeback.reason) ? { reason: clean(input.comeback.reason), blame: clean(input.comeback.blame) || null, of: clean(input.comeback.of) || null } : null,
+          updatedAt: now, updatedBy: actor,
+        };
+        tx.set("jobs", id, next);
+        return next;
+      });
+    },
+
+    // Sayaç: action "start" | "stop" | "done" | "undone". Aynı kişinin başka açık sayacı varsa önce durdurulur.
+    async jobTimer(id, index, action, staffId, otherOpen = []) {
+      return runTx(async (tx) => {
+        const job = await tx.get("jobs", id);
+        if (!job || !job.tasks?.[index]) throw new Error("Görev bulunamadı.");
+        const others = [];
+        for (const o of otherOpen) { if (o.id !== id) { const d = await tx.get("jobs", o.id); if (d) others.push([d, o.index]); } }
+        const { now, actor } = meta();
+        others.forEach(([d, i]) => tx.set("jobs", d.id, { ...applyTimer(d, i, "stop", { now }), updatedAt: now }));
+        let base = job;
+        otherOpen.filter((o) => o.id === id && o.index !== index).forEach((o) => { base = applyTimer(base, o.index, "stop", { now }); });
+        const next = { ...applyTimer(base, index, action, { now, staffId }), updatedAt: now, updatedBy: actor };
+        tx.set("jobs", id, next);
+        return next;
+      });
+    },
+
+    async setJobStatus(id, status) {
+      return runTx(async (tx) => {
+        const job = await tx.get("jobs", id);
+        if (!job) throw new Error("İş bulunamadı.");
+        if (status === "ready" && !qcDone(job)) throw new Error("Kalite kontrol formu tamamlanmadan araç teslime hazır yapılamaz.");
+        const { now, actor } = meta();
+        const qc = { ...(job.qc || { checks: {} }) };
+        if (job.status === "qc" && status === "working") qc.reopened = (qc.reopened || 0) + 1;
+        if (status === "ready") { qc.firstPass = !qc.reopened; qc.passedAt = now; qc.passedBy = actor; }
+        const running = (job.tasks || []).map((t) => applyTimer({ tasks: [t] }, 0, "stop", { now }).tasks[0]);
+        const next = {
+          ...job, status, qc, statusAt: now, statusBy: actor, updatedAt: now,
+          ...(["qc", "ready", "delivered"].includes(status) ? { tasks: running } : {}),
+          ...(status === "delivered" ? { deliveredAt: now } : {}),
+        };
+        tx.set("jobs", id, next);
+        return next;
+      });
+    },
+
+    async setJobQc(id, checkId, on) {
+      if (!QC_ITEMS.some(([k]) => k === checkId)) throw new Error("Geçersiz kontrol.");
+      return runTx(async (tx) => {
+        const job = await tx.get("jobs", id);
+        if (!job) throw new Error("İş bulunamadı.");
+        const { now, actor } = meta();
+        const checks = { ...(job.qc?.checks || {}), [checkId]: on ? { at: now, by: actor } : null };
+        const next = { ...job, qc: { ...(job.qc || {}), checks }, updatedAt: now };
+        tx.set("jobs", id, next);
+        return next;
+      });
+    },
+
+    async addJobNote(id, text) {
+      const body = String(text || "").trim();
+      if (!body) throw new Error("Not boş.");
+      return runTx(async (tx) => {
+        const job = await tx.get("jobs", id);
+        if (!job) throw new Error("İş bulunamadı.");
+        const { now, actor } = meta();
+        const next = { ...job, notes: [...(job.notes || []), { at: now, by: actor, text: body }].slice(-40), updatedAt: now };
+        tx.set("jobs", id, next);
         return next;
       });
     },

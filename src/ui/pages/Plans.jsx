@@ -123,12 +123,13 @@ function ApprovalForm({ plan, onClose }) {
 }
 
 export function PlansPage({ params }) {
-  const { data, store, run } = useApp();
+  const { data, store, run, go } = useApp();
   const plans = data.plans || [];
   const [tab, setTab] = useState("waiting");
   const [query, setQuery] = useState(params?.q || "");
   const [editing, setEditing] = useState(params?.new ? "new" : null);
   const [approving, setApproving] = useState(null);
+  const inShop = useMemo(() => new Map((data.jobs || []).filter((j) => j.planId && j.status !== "delivered").map((j) => [j.planId, j])), [data.jobs]);
   const reserved = useMemo(() => reservedMap(plans, data.items), [plans, data.items]);
   // Her tespitin parça durumu ve sekmesi (satışı yapılmış olsa da eksik varsa Bekliyor).
   const rows = useMemo(() => plans.map((p) => { const ready = planReadiness(p, data.items, reserved); return { p, ready, tab: planTab(p, ready) }; }), [plans, data.items, reserved]);
@@ -192,6 +193,8 @@ export function PlansPage({ params }) {
                   {p.status === "cancelled" ? <Button icon="undo" onClick={() => run(() => store.setPlanStatus(p.id, "open"), "Tespit yeniden açıldı.")}>Yeniden aç</Button> : <>
                     {partsWaiting || invWaiting ? <span className="pill is-warn">{[partsWaiting ? `${partsWaiting} parça` : "", invWaiting ? `${invWaiting} fatura` : ""].filter(Boolean).join(" · ")} bekleniyor</span> : <span className="pill is-ok">Parçalar ve faturalar tamam</span>}
                     <div className="plan-actions">
+                      {inShop.get(p.id) ? <button type="button" className="link-btn" onClick={() => go("atolye", { jobId: inShop.get(p.id).id })}>Atölyede · {inShop.get(p.id).status === "ready" ? "hazır" : "işlemde"}</button>
+                        : <Button icon="car" onClick={() => go("atolye", { fromPlan: p.id })}>Atölyeye al</Button>}
                       <button type="button" className="icon-btn sm" onClick={() => setEditing(p)} aria-label="Düzenle" title="Düzenle"><Icon name="edit" size={14} /></button>
                       <button type="button" className="icon-btn sm danger" onClick={() => { if (window.confirm(`${p.no} tespiti iptal edilsin mi?`)) run(() => store.setPlanStatus(p.id, "cancelled"), "Tespit iptal edildi."); }} aria-label="İptal" title="İptal et"><Icon name="close" size={14} /></button>
                     </div>

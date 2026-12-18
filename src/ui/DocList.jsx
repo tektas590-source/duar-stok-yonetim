@@ -5,7 +5,7 @@ import { dateLabel, money, qty } from "../core/format.js";
 
 // Alış faturaları ve satış/çıkış belgeleri için ortak liste.
 export function DocList({ docs, kind, emptyAction }) {
-  const { store, run } = useApp();
+  const { store, run, isOwner } = useApp();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(null);
   const [showCancelled, setShowCancelled] = useState(false);
@@ -74,7 +74,7 @@ export function DocList({ docs, kind, emptyAction }) {
                       <span>KDV <strong>{money(d.totals.vat)}</strong></span>
                       <span>Toplam <strong>{money(d.totals.gross)}</strong></span>
                       {d.edmsGross ? <span className={Math.abs(d.edmsGross - d.totals.gross) < 0.1 ? "ok" : "bad"}>eDMS <strong>{money(d.edmsGross)}</strong></span> : null}
-                      {!d.cancelled ? <Button icon="undo" className="danger" onClick={() => cancel(d)}>İptal et</Button> : null}
+                      {!d.cancelled && isOwner ? <Button icon="undo" className="danger" onClick={() => cancel(d)}>İptal et</Button> : null}
                     </footer>
                   </div>
                 ) : null}
