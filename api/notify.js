@@ -10,6 +10,7 @@
 //      { type: "assign", jobId }  ustaya / çırağa "araç atandı"
 //      { type: "ready",  jobId }  işi açan danışmana "teslime hazır"
 //      { type: "test" }           çağıranın kendi telefonlarına deneme
+//      { ..., preview: true }     (yalnız yönetici) aynı bildirimi kendi telefonuna örnek olarak
 import crypto from "node:crypto";
 
 const PROJECT = "duar-stok-yonetim";
@@ -166,6 +167,8 @@ export default async function handler(req, res) {
         msg = { title: `✅ Teslime hazır: ${job.plate}`, body: [car, job.customer ? `Müşteri: ${job.customer}` : ""].filter(Boolean).join("\n"), url, tag: `job-${body.jobId}-ready` };
       }
       targets = targets.filter((t) => t !== email || body.type === "test");
+      // Yönetici önizlemesi: aynı bildirimi yalnız kendi telefonlarına gönderir.
+      if (body.preview && email === OWNER) { targets = [email]; msg = { ...msg, title: `[Örnek] ${msg.title}`, tag: `${msg.tag}-preview` }; }
     } else {
       throw new Error("Geçersiz istek.");
     }
