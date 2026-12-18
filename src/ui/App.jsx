@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppContext } from "./context.js";
 import { Icon } from "./kit.jsx";
 import { Assistant } from "./Assistant.jsx";
@@ -15,6 +15,7 @@ import { ManagementPage } from "./pages/Management.jsx";
 import { firebaseConfigured, getAccess, logOut, OWNER_EMAIL, watchAuth } from "../firebase.js";
 import { canSee, homePage, isFloor, normRole, ROLES } from "../core/workshop.js";
 import { WorkshopPage } from "./pages/Workshop.jsx";
+import { localNotice, registerSW } from "../push.js";
 import { level } from "../core/stock.js";
 import { planReadiness, planTab, reservedMap } from "../core/plans.js";
 
@@ -101,6 +102,46 @@ function Shell({ store, user, role: rawRole }) {
 
   const isOwner = (user?.email || "").toLowerCase() === OWNER_EMAIL || store.kind === "memory";
   const ctx = useMemo(() => ({ data, store, user, role, isOwner, toast, run, go }), [data, store, user, role, isOwner, toast, run, go]);
+
+  // Bildirimler: service worker kaydı; SW'den gelen mesajlar (uygulama açıkken gelen push, bildirime dokunma).
+  useEffect(() => {
+    if (store.kind !== "firestore") return undefined;
+    registerSW();
+    if (!("serviceWorker" in navigator)) return undefined;
+    const onMsg = (e) => {
+      const m = e.data || {};
+      if (m.type === "duar-push") { localNotice(m.title, m.body, m.url, m.tag); toast(`${m.title} — ${String(m.body || "").split("\n")[0]}`); }
+      if (m.type === "duar-open" && m.url) { window.location.href = m.url; }
+    };
+    navigator.serviceWorker.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker.removeEventListener("message", onMsg);
+  }, [store, toast]);
+
+  // Uygulama açıkken anında uyarı: bana yeni araç atandı / açtığım iş teslime hazır.
+  const seenJobs = useRef(null);
+  useEffect(() => {
+    if (!data.ready || !data.jobs) return;
+    const email = String(user?.email || "").toLowerCase();
+    const me = (data.mgmt || []).find((x) => x.kind === "staff" && x.email && x.email === email);
+    const prev = seenJobs.current;
+    const next = new Map(data.jobs.map((j) => [j.id, { a: j.assignee, h: j.helper, s: j.status }]));
+    seenJobs.current = next;
+    if (!prev) return;
+    data.jobs.forEach((j) => {
+      const was = prev.get(j.id);
+      const mine = me && (j.assignee === me.id || j.helper === me.id);
+      const wasMine = was && me && (was.a === me.id || was.h === me.id);
+      const url = `/?job=${j.id}#/atolye`;
+      if (mine && !wasMine && j.updatedBy !== email) {
+        localNotice(`Yeni araç: ${j.plate}`, [j.vehicle, j.complaint].filter(Boolean).join(" · "), url, `job-${j.id}-assign`);
+        toast(`Sana yeni araç atandı: ${j.plate}${j.vehicle ? ` · ${j.vehicle}` : ""}`);
+      }
+      if (j.status === "ready" && was && was.s !== "ready" && String(j.createdBy || "").toLowerCase() === email && j.statusBy !== email) {
+        localNotice(`Teslime hazır: ${j.plate}`, j.customer ? `Müşteri: ${j.customer}` : "", url, `job-${j.id}-ready`);
+        toast(`Teslime hazır: ${j.plate}${j.customer ? ` · ${j.customer}` : ""}`);
+      }
+    });
+  }, [data.ready, data.jobs, data.mgmt, user, toast]);
   const openPlans = useMemo(() => {
     const plans = data.plans || [];
     const reserved = reservedMap(plans, data.items);

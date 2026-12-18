@@ -1166,3 +1166,13 @@ td.num.stack { text-align: right; } td.num.stack > * { justify-content: flex-end
   .task-btns .tbtn { flex: 1; }
   .board-cols { flex-wrap: nowrap; overflow-x: auto; }
 }
+
+/* ---------- Bildirimler ---------- */
+.push-panel { display: flex; align-items: center; gap: 14px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.push-panel > svg { flex: none; color: var(--accent); }
+.push-panel div { flex: 1; } .push-panel p { margin: 2px 0 0; font-size: 13px; }
+.push-on { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok); font-size: 13px; font-weight: 600; }
+.push-on .link-btn { margin-left: auto; }
+.wa-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.wa-btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 99px; background: #25d366; color: #052e16; font-weight: 800; font-size: 13px; text-decoration: none; }
+@media (max-width: 700px) { .push-panel { flex-direction: column; align-items: stretch; text-align: left; } }

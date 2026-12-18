@@ -7,7 +7,9 @@ import { useApp } from "../context.js";
 import { dateLabel, money, moneyShort, todayKey } from "../../core/format.js";
 import { partReady, planReadiness, reservedMap } from "../../core/plans.js";
 import { usePolicy } from "../pricing.jsx";
-import { allowUser } from "../../firebase.js";
+import { allowUser, db } from "../../firebase.js";
+import { collection, getDocs } from "firebase/firestore";
+import { disablePush, enablePush, isIOS, isStandalone, notify, pushServer, pushState, whatsappLink } from "../../push.js";
 import {
   APPRENTICE_TASKS, BOARD_COLUMNS, JOB_STATUS, QC_ITEMS, ROLES, SKILL_LEVELS,
   fmtHours, isFloor, jobFrt, jobHours, jobRunning, qcCount, qcDone, quoteConversion, staffStats, taskHours, taskRunning,
@@ -31,8 +33,14 @@ function useStaff() {
   return { staff, me, byId, name: (id) => byId.get(id)?.name || "Atanmadı" };
 }
 
-export function WorkshopPage({ params }) {
+export function WorkshopPage({ params: rawParams }) {
   const { role } = useApp();
+  // Bildirime dokunulunca gelen /?job=<id>#/atolye adresi: iş kartını aç, adresi temizle.
+  const [params] = useState(() => {
+    const job = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("job") : null;
+    if (job) { try { window.history.replaceState(null, "", `/${window.location.hash}`); } catch { /* yoksay */ } }
+    return job ? { ...(rawParams || {}), jobId: job } : rawParams;
+  });
   const floor = isFloor(role);
   const tabs = [
     ["pano", "İş panosu", "grid"],
@@ -84,6 +92,7 @@ function Board({ openId, newFrom }) {
           {!floor ? <Button variant="primary" icon="plus" onClick={() => setEditing({})}>Araç al</Button> : null}
         </div>
       </section>
+      <PushPanel />
       {floor && !me ? <p className="price-warn"><Icon name="alert" size={15} />Personel listesinde e-postan kayıtlı değil; sayaç süreleri adına yazılmaz. Yöneticiden Atölye → Personel'de e-postanı eklemesini iste.</p> : null}
       {shown.length ? (
         <div className={`board ${col !== "all" ? "one" : ""}`}>
@@ -136,7 +145,7 @@ function JobCard({ job, name, onOpen }) {
 
 // ------------------------------------------------------------------ İş kartı formu
 function JobForm({ initial, onClose, onSaved }) {
-  const { data, store, run } = useApp();
+  const { data, store, run, toast } = useApp();
   const policy = usePolicy(data);
   const { staff } = useStaff();
   const plan = initial.fromPlan ? (data.plans || []).find((p) => p.id === initial.fromPlan) : null;
@@ -158,7 +167,11 @@ function JobForm({ initial, onClose, onSaved }) {
     const ok = await run(async () => {
       saved = await store.saveJob({ ...f, no: f.no || nextNo(), tasks: f.tasks.map((t) => ({ ...t, frt: Number(String(t.frt).replace(",", ".")) || 0 })) }).catch((e) => { if (/permission|insufficient/i.test(e?.message || "")) throw new Error("Kaydedilemedi: Firebase kuralına \"jobs\" izni eklenmeli."); throw e; });
     }, f.id ? "İş kartı güncellendi." : "Araç atölyeye alındı.");
-    if (ok && saved) onSaved(saved);
+    if (ok && saved) {
+      const changed = saved.assignee && (saved.assignee !== initial.assignee || (saved.helper && saved.helper !== initial.helper));
+      if (changed) notify("assign", saved.id).then((r) => { if (r?.sent) toast(`Bildirim gönderildi (${r.sent} telefon).`); });
+      onSaved(saved, changed);
+    }
   };
   return (
     <Modal wide title={f.id ? `İş kartı ${f.no}` : "Araç atölyeye alınıyor"} subtitle={plan ? `Ön tespitten: ${plan.no}` : "İşleri ve standart sürelerini (FRT) yaz, ustaya ata."} onClose={onClose}
@@ -209,7 +222,10 @@ function JobDetail({ job, onClose, onEdit }) {
   const frt = jobFrt(job);
   const myOpen = me ? (data.jobs || []).flatMap((j) => (j.tasks || []).map((t, i) => ({ id: j.id, index: i, t }))).filter((x) => taskRunning(x.t) && (x.t.segments.at(-1).staffId === me.id)) : [];
   const timer = (index, action) => run(() => store.jobTimer(job.id, index, action, me?.id || job.assignee || null, action === "start" ? myOpen.map(({ id, index: i }) => ({ id, index: i })) : []));
-  const status = (s) => run(() => store.setJobStatus(job.id, s), `${job.plate}: ${JOB_STATUS[s].label}`);
+  const status = (s) => run(() => store.setJobStatus(job.id, s), `${job.plate}: ${JOB_STATUS[s].label}`).then((ok) => { if (ok && s === "ready") notify("ready", job.id); });
+  const { byId } = useStaff();
+  const waFor = (person) => whatsappLink(person.phone, `Merhaba ${person.name}, sana yeni araç atandı:\n*${job.plate}* ${job.vehicle || ""}\n${job.complaint || (job.tasks || []).map((t) => t.name).join(", ")}${job.promised ? `\nSöz verilen teslim: ${shortTime(job.promised)}` : ""}\nİş kartı: ${window.location.origin}/?job=${job.id}#/atolye`);
+  const waPeople = [job.assignee, job.helper].map((id) => byId.get(id)).filter((p) => p?.phone);
   const allDone = (job.tasks || []).length > 0 && job.tasks.every((t) => t.done);
   const canTake = floor && me && job.assignee !== me.id && me.role === "usta";
   return (
@@ -219,6 +235,7 @@ function JobDetail({ job, onClose, onEdit }) {
         {BOARD_COLUMNS.map((s) => <button key={s} type="button" className={`st-btn st-${s} ${job.status === s ? "on" : ""}`} onClick={() => (s === "ready" && !qcDone(job) ? toast("Önce kalite kontrol formunu tamamlayın.", "bad") : status(s))}>{JOB_STATUS[s].label}</button>)}
         {!floor ? <button type="button" className={`st-btn ${job.status === "delivered" ? "on" : ""}`} disabled={job.status !== "ready"} onClick={() => status("delivered")}>Teslim edildi</button> : null}
       </div>
+      {!floor && waPeople.length ? <div className="wa-row">{waPeople.map((p) => <a key={p.id} className="wa-btn" href={waFor(p)} target="_blank" rel="noreferrer"><Icon name="send" size={14} />{p.name}'a WhatsApp'tan haber ver</a>)}</div> : null}
       {job.complaint ? <p className="job-complaint big"><Icon name="alert" size={14} />{job.complaint}</p> : null}
       {job.comeback ? <p className="price-warn"><Icon name="alert" size={15} />Geri dönüş: {job.comeback.reason}{job.comeback.blame ? ` · önceki işi yapan ${name(job.comeback.blame)}` : ""}</p> : null}
       <div className="job-sum"><span>Çalışılan <b>{fmtHours(h)}</b></span><span>Standart (FRT) <b>{fmtHours(frt)}</b></span>{frt && h > 0.02 ? <span className={h > frt * 1.15 ? "bad" : "ok"}>Verim <b>%{Math.round((frt / h) * 100)}</b></span> : null}</div>
@@ -372,6 +389,7 @@ function StaffTab() {
         <p className="muted kpi-note pad-x">Verim = bitirilen işlerin standart süresi (FRT) ÷ sayaçla çalışılan süre. %100 üstü standarttan hızlı, %80 altı kırmızı. Geri dönüş: aynı şikâyetle geri gelen araçta bu kişi sorumlu seçilmiş. KK ilk seferde: kalite kontrolden işe geri gönderilmeden geçen araç.</p>
       </section>
       {!isOwner && !floor ? <p className="muted">Personel eklemek ve rol değiştirmek yalnızca yöneticidedir.</p> : null}
+      {isOwner ? <PushAdmin staff={staff} /> : null}
       {edit ? (
         <Modal title={edit.id ? "Personeli düzenle" : "Yeni personel"} subtitle="E-posta yazarsan o kişi kendi hesabıyla, rolüne göre girer" onClose={() => setEdit(null)}
           footer={<>{edit.id ? <button type="button" className="link-btn danger" onClick={() => run(() => store.saveMgmt("staff", { ...edit, archived: true }), "Personel listeden çıkarıldı.").then((ok) => ok && setEdit(null))}>Listeden çıkar</button> : <span />}<Button variant="primary" icon="check" onClick={() => (edit.name ? save(edit) : toast("Adı girin.", "bad"))}>Kaydet</Button></>}>
@@ -471,5 +489,65 @@ function ApprenticeTab() {
         </Modal>
       ) : null}
     </>
+  );
+}
+
+// ------------------------------------------------------------------ Bildirimler
+const PUSH_TEXT = {
+  "ios-install": "iPhone'da bildirim için: Safari'de Paylaş → \"Ana Ekrana Ekle\", sonra uygulamayı ana ekrandaki Duar simgesinden açıp buraya dön.",
+  unsupported: "Bu tarayıcı bildirim desteklemiyor. Android'de Chrome, iPhone'da ana ekrana eklenmiş uygulama kullanın.",
+  denied: "Bildirim izni kapalı. Telefon ayarları → bildirimler → bu uygulama (veya Chrome → site ayarları) → İzin ver.",
+  off: "Sana araç atandığında telefonuna bildirim gelsin.",
+  "server-missing": "Uygulama açıkken uyarı çalışıyor. Kapalıyken bildirim için yöneticinin sunucu kurulumunu tamamlaması gerekiyor.",
+};
+
+function PushPanel() {
+  const { toast } = useApp();
+  const { me } = useStaff();
+  const [state, setState] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { pushState().then(setState); }, []);
+  if (!state || state === "on" || (state === "unsupported" && !isIOS())) return state === "on" ? <p className="push-on"><Icon name="check" size={14} />Bu telefonda bildirimler açık.<button type="button" className="link-btn" onClick={async () => { await disablePush(); setState(await pushState()); toast("Bildirimler bu telefonda kapatıldı."); }}>Kapat</button></p> : null;
+  const enable = async () => {
+    setBusy(true);
+    try {
+      const r = await enablePush(me);
+      toast(r.token ? "Bildirimler açıldı. Sana araç atanınca telefonun titreyecek." : r.note);
+      setState(await pushState());
+    } catch (e) { toast(e.message, "bad"); setState(await pushState()); } finally { setBusy(false); }
+  };
+  return (
+    <section className="panel pad push-panel">
+      <Icon name="bell" size={20} />
+      <div><strong>Telefon bildirimleri</strong><p className="muted">{PUSH_TEXT[state] || PUSH_TEXT.off}</p></div>
+      {["off", "server-missing"].includes(state) || (state === "unsupported" && isIOS() && isStandalone()) ? <Button variant="primary" icon="bell" onClick={enable} disabled={busy}>{busy ? "Açılıyor…" : "Bildirimleri aç"}</Button> : null}
+    </section>
+  );
+}
+
+function PushAdmin({ staff }) {
+  const { toast } = useApp();
+  const [info, setInfo] = useState(null);
+  const [devices, setDevices] = useState(null);
+  useEffect(() => {
+    pushServer().then(setInfo);
+    if (db) getDocs(collection(db, "pushTokens")).then((snap) => setDevices(snap.docs.map((d) => d.data()))).catch(() => setDevices([]));
+  }, []);
+  const test = async () => {
+    const r = await notify("test");
+    if (r.error) toast(r.error, "bad"); else if (r.skipped) toast("Sunucu kurulmadı.", "bad"); else toast(r.sent ? `Deneme bildirimi gönderildi (${r.sent} telefon).` : "Bu hesapta bildirim açılmış telefon yok. Önce İş panosu'nda \"Bildirimleri aç\"a basın.", r.sent ? "ok" : "bad");
+  };
+  const byEmail = new Map();
+  (devices || []).forEach((d) => byEmail.set(d.email, (byEmail.get(d.email) || 0) + 1));
+  return (
+    <section className="panel pad">
+      <div className="panel-head"><h3>Telefon bildirimleri</h3>{info?.configured ? <Button icon="bell" onClick={test}>Kendime deneme gönder</Button> : null}</div>
+      {info === null ? <p className="muted">Kontrol ediliyor…</p> : info.configured
+        ? <p className="push-on"><Icon name="check" size={14} />Bildirim sunucusu hazır. Araç atanınca ustaya, iş teslime hazır olunca işi açan danışmana bildirim gider.</p>
+        : <p className="price-warn"><Icon name="alert" size={15} />Sunucu kurulumu eksik ({[!info.serviceAccount ? "hizmet hesabı anahtarı" : "", !info.vapidKey ? "web push anahtarı" : ""].filter(Boolean).join(" + ")}). Kurulana kadar uyarı sadece uygulama açıkken çalışır; WhatsApp düğmesi her zaman çalışır.</p>}
+      <ul className="mini-list">
+        {staff.filter((p) => p.role !== "yonetici").map((p) => <li key={p.id}><span><b>{p.name}</b> {ROLES[p.role]?.label}{!p.email ? " · e-posta yok" : ""}{!p.phone ? " · telefon yok (WhatsApp için gerekli)" : ""}</span><small className={byEmail.get(p.email) ? "ok" : "warn"}>{p.email ? (byEmail.get(p.email) ? `${byEmail.get(p.email)} telefonda açık` : "bildirim açılmamış") : "—"}</small></li>)}
+      </ul>
+    </section>
   );
 }

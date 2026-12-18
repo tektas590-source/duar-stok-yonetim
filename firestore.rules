@@ -59,5 +59,11 @@ service cloud.firestore {
       allow update: if owner() || (member() && (resource.data.kind != 'staff' || !changed().hasAny(['name', 'role', 'email', 'phone', 'archived', 'kind'])));
     }
     match /jobs/{id} { allow read, create, update: if member(); }
+    // Telefon bildirim kayıtları: herkes yalnız kendi telefonunu ekler/siler.
+    match /pushTokens/{id} {
+      allow read: if owner() || (member() && resource.data.email == request.auth.token.email);
+      allow create, update: if member() && request.resource.data.email == request.auth.token.email;
+      allow delete: if owner() || (member() && resource.data.email == request.auth.token.email);
+    }
   }
 }
