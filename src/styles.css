@@ -1011,7 +1011,7 @@ td.num.stack { text-align: right; } td.num.stack > * { justify-content: flex-end
 .pad-x { padding: 14px 16px 0; }
 .link-btn.danger { color: var(--bad); }
 .form-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.rot90 { transform: rotate(90deg); } .rot-90 { transform: rotate(-90deg); }
+.rot180 { transform: rotate(180deg); }
 .routine-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .routine-head .toggle { height: auto; padding: 8px 14px; flex-direction: column; align-items: flex-start; gap: 1px; }
 .routine-head .toggle small { font-weight: 500; font-size: 11px; color: var(--text-3); }

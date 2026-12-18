@@ -240,8 +240,10 @@ export function QuotePage({ params }) {
     const newLines = (t.lines || []).map((tl) => {
       const item = findForTemplate(tl);
       if (item) found += 1;
+      // Litre ile yazılmış miktar (ör. 4,5 lt yağ) bidon/adet kartına denk gelirse 1 adet olarak eklenir.
+      const q = item && item.unit !== "lt" && !Number.isInteger(Number(tl.qty)) ? 1 : tl.qty ?? 1;
       return item
-        ? { key: k(), itemId: item.id, sku: item.sku, name: item.name, qty: String(tl.qty ?? 1).replace(".", ","), tier: "rec", group: tl.group || "required" }
+        ? { key: k(), itemId: item.id, sku: item.sku, name: item.name, qty: String(q).replace(".", ","), tier: "rec", group: tl.group || "required" }
         : { key: k(), itemId: null, sku: tl.sku || "", name: tl.name, brand: "", category: "", cost: "", qty: String(tl.qty ?? 1).replace(".", ","), tier: "dengeli", group: tl.group || "required" };
     });
     const newLabor = (t.labor || []).map((j) => ({ key: k(), name: j.name, hours: String(j.hours).replace(".", ","), rate: amountText(policy.laborRate), group: j.group || "required" }));

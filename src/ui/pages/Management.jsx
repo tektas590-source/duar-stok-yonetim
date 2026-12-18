@@ -95,9 +95,9 @@ function RoutineTab() {
           ))}
         </div>
         <div className="routine-nav">
-          <button type="button" className="icon-btn" onClick={() => setDate(shiftPeriod(period, date, -1))} aria-label="Önceki"><Icon name="chevron" className="rot90" /></button>
+          <button type="button" className="icon-btn" onClick={() => setDate(shiftPeriod(period, date, -1))} aria-label="Önceki"><Icon name="chevron" className="rot180" /></button>
           <strong>{label}</strong>
-          <button type="button" className="icon-btn" onClick={() => setDate(shiftPeriod(period, date, 1))} disabled={isNow} aria-label="Sonraki"><Icon name="chevron" className="rot-90" /></button>
+          <button type="button" className="icon-btn" onClick={() => setDate(shiftPeriod(period, date, 1))} disabled={isNow} aria-label="Sonraki"><Icon name="chevron" /></button>
           {!isNow ? <button type="button" className="link-btn" onClick={() => setDate(new Date())}>Bugüne dön</button> : null}
         </div>
       </section>
@@ -141,7 +141,7 @@ function KpiTab() {
   const cur = rows[rows.length - 1];
   const prev = rows[rows.length - 2];
   const delta = (a, b) => (b ? Math.round(((a - b) / Math.abs(b)) * 100) : null);
-  const dTxt = (d) => (d === null ? "geçen hafta veri yok" : `geçen haftaya göre ${d >= 0 ? "+" : ""}%${d}`);
+  const dTxt = (d) => (d === null ? "geçen hafta veri yok" : `geçen haftaya göre ${d >= 0 ? "+" : "−"}%${Math.abs(d)}`);
   return (
     <>
       <p className="muted kpi-note">Bu hafta ({weekRangeLabel(cur.week)}). Pazartesi başlar; rakamlar KDV hariç, eDMS'ten yüklenen satışlardan gelir.</p>
@@ -337,7 +337,7 @@ function ReceivablesTab() {
     <>
       <div className="stats-row">
         <Stat label="Açık alacak" value={moneyShort(s.open)} sub={`${s.openCount} kayıt`} style={{ "--i": 0 }} />
-        <Stat label="Vadesi geçmiş" value={moneyShort(s.overdue)} sub={`${s.overdueCount} kayıt · ara!`} tone={s.overdue ? "bad" : "ok"} style={{ "--i": 1 }} />
+        <Stat label="Vadesi geçmiş" value={moneyShort(s.overdue)} sub={s.overdueCount ? `${s.overdueCount} kayıt · ara!` : "yok"} tone={s.overdue ? "bad" : "ok"} style={{ "--i": 1 }} />
         <Stat label="7 gün içinde vadesi dolan" value={moneyShort(s.soon)} sub={`${s.soonCount} kayıt`} tone={s.soon ? "warn" : ""} style={{ "--i": 2 }} />
         {byParty.length ? <div className="stat party-stat" style={{ "--i": 3 }}><span>En çok borcu olan</span>{byParty.map(([p, v]) => <p key={p}><b>{p}</b><span>{moneyShort(v)}</span></p>)}</div> : null}
       </div>
