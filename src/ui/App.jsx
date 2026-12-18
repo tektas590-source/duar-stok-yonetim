@@ -11,12 +11,14 @@ import { CountPage, MovementsPage, OrdersPage, SettingsPage } from "./pages/Ops.
 import { VehiclesPage } from "./pages/Vehicles.jsx";
 import { PlansPage } from "./pages/Plans.jsx";
 import { QuotePage } from "./pages/Quote.jsx";
+import { ManagementPage } from "./pages/Management.jsx";
 import { firebaseConfigured, hasAccess, logOut, OWNER_EMAIL, watchAuth } from "../firebase.js";
 import { level } from "../core/stock.js";
 import { planReadiness, planTab, reservedMap } from "../core/plans.js";
 
 const NAV = [
   ["genel", "Genel bakış", "grid"],
+  ["yonetim", "Yönetim", "bolt"],
   ["stok", "Stok", "box"],
   ["alis", "Alış faturaları", "inbox"],
   ["satis", "Satış / çıkış", "out"],
@@ -29,7 +31,7 @@ const NAV = [
   ["rapor", "Raporlar", "chart"],
   ["ayarlar", "Ayarlar", "users"],
 ];
-const PAGES = { genel: DashboardPage, stok: StockPage, alis: PurchasesPage, satis: IssuesPage, teklif: QuotePage, tespit: PlansPage, arac: VehiclesPage, hareket: MovementsPage, sayim: CountPage, siparis: OrdersPage, rapor: ReportsPage, ayarlar: SettingsPage };
+const PAGES = { genel: DashboardPage, yonetim: ManagementPage, stok: StockPage, alis: PurchasesPage, satis: IssuesPage, teklif: QuotePage, tespit: PlansPage, arac: VehiclesPage, hareket: MovementsPage, sayim: CountPage, siparis: OrdersPage, rapor: ReportsPage, ayarlar: SettingsPage };
 
 // Sinematik sayfa geçişi: perde açılır, ışık çizgisi süpürür, sayfa adı
 // büyük harflerle belirip kaybolur. Tıklamaları engellemez.
@@ -98,6 +100,12 @@ function Shell({ store, user }) {
     const reserved = reservedMap(plans, data.items);
     return plans.filter((p) => planTab(p, planReadiness(p, data.items, reserved)) === "waiting").length;
   }, [data.plans, data.items]);
+  // Yönetim rozeti: vadesi geçmiş alacak + bozuk/eksik zimmet.
+  const mgmtAlerts = useMemo(() => {
+    const m = data.mgmt || [];
+    const today = new Date().toISOString().slice(0, 10);
+    return m.filter((x) => !x.archived && ((x.kind === "receivable" && !x.paid && x.dueDate && x.dueDate < today) || (x.kind === "asset" && x.state && x.state !== "ok"))).length;
+  }, [data.mgmt]);
   const attention = data.items.filter((i) => !i.archived && ["out", "critical"].includes(level(i))).length;
   const Page = PAGES[route.page];
 
@@ -116,6 +124,7 @@ function Shell({ store, user }) {
                 <Icon name={icon} size={17} /><span>{label}</span>
                 {id === "stok" && attention ? <b className="nav-badge">{attention}</b> : null}
                 {id === "siparis" && attention ? <b className="nav-dot" /> : null}
+                {id === "yonetim" && mgmtAlerts ? <b className="nav-badge">{mgmtAlerts}</b> : null}
                 {id === "tespit" && openPlans ? <b className="nav-badge is-info">{openPlans}</b> : null}
               </button>
             ))}

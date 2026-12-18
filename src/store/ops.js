@@ -124,6 +124,81 @@ export function createOps(runTx, getActor) {
 
     // Birden çok kartı tek işlemde günceller (ör. toplu kategori). En fazla 400 kart.
     // Fiyat politikası (kâr kademeleri, kategori oranları) tüm cihazlarda ortak.
+    // Teklif şablonları (tüm cihazlarda ortak).
+    async saveTemplates(list) {
+      return runTx(async (tx) => {
+        const { now, actor } = meta();
+        const clean = (v) => String(v ?? "").trim();
+        const grp = (g) => (g === "recommended" ? "recommended" : "required");
+        const next = {
+          id: "templates", updatedAt: now, updatedBy: actor,
+          list: (list || []).filter((t) => clean(t.name)).slice(0, 60).map((t) => ({
+            id: clean(t.id) || `tpl-${Date.now().toString(36)}`, name: clean(t.name), note: clean(t.note),
+            lines: (t.lines || []).filter((l) => clean(l.name) || clean(l.sku)).map((l) => ({ itemId: l.itemId || null, sku: clean(l.sku), name: clean(l.name) || clean(l.sku), qty: Math.max(0.001, Number(l.qty) || 1), group: grp(l.group) })),
+            labor: (t.labor || []).filter((l) => clean(l.name)).map((l) => ({ name: clean(l.name), hours: Math.max(0, Number(l.hours) || 0), group: grp(l.group) })),
+          })),
+        };
+        tx.set("settings", "templates", next);
+        return next;
+      });
+    },
+
+    // Ön tespitte müşteri onayı: kimden (bireysel/filo/sigorta), nasıl (yazılı/WhatsApp…), not.
+    async setPlanApproval(id, approval) {
+      return runTx(async (tx) => {
+        const doc = await tx.get("plans", id);
+        if (!doc) throw new Error("Tespit bulunamadı.");
+        const { now, actor } = meta();
+        const clean = (v) => String(v ?? "").trim();
+        const next = {
+          ...doc, updatedAt: now,
+          approval: approval ? { from: clean(approval.from), via: clean(approval.via), by: clean(approval.by), ref: clean(approval.ref), note: clean(approval.note), at: now, actor } : null,
+        };
+        tx.set("plans", id, next);
+        return next;
+      });
+    },
+
+    // Yönetim rutini: bir dönemin (gün/hafta/ay) maddesini işaretler.
+    async setRoutineCheck(period, key, itemId, done, note = "") {
+      if (!["daily", "weekly", "monthly"].includes(period)) throw new Error("Geçersiz dönem.");
+      const id = `routine_${period}_${key}`;
+      return runTx(async (tx) => {
+        const doc = (await tx.get("mgmt", id)) || { id, kind: "routine", period, key, checks: {} };
+        const { now, actor } = meta();
+        const checks = { ...(doc.checks || {}), [itemId]: done ? { done: true, at: now, by: actor, note: String(note || "").trim() } : { done: false, at: now, by: actor } };
+        const next = { ...doc, checks, updatedAt: now };
+        tx.set("mgmt", id, next);
+        return next;
+      });
+    },
+
+    // Alacak / vade ve zimmet kayıtları (kind: "receivable" | "asset").
+    async saveMgmt(kind, input) {
+      if (!["receivable", "asset"].includes(kind)) throw new Error("Geçersiz kayıt türü.");
+      return runTx(async (tx) => {
+        const { now, actor } = meta();
+        const id = input.id || `${kind === "receivable" ? "a" : "z"}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const existing = input.id ? await tx.get("mgmt", id) : null;
+        const clean = (v) => String(v ?? "").trim();
+        const body = kind === "receivable" ? {
+          party: clean(input.party), type: clean(input.type) || "filo", docNo: clean(input.docNo), plate: clean(input.plate).toLocaleUpperCase("tr"),
+          amount: Math.max(0, Number(input.amount) || 0), paidAmount: Math.max(0, Number(input.paidAmount) || 0),
+          date: clean(input.date), dueDate: clean(input.dueDate), approvalCode: clean(input.approvalCode), note: clean(input.note),
+          paid: Boolean(input.paid), ...(input.paid && !existing?.paid ? { paidAt: now, paidBy: actor } : {}),
+        } : {
+          name: clean(input.name), code: clean(input.code), holder: clean(input.holder), state: clean(input.state) || "ok", note: clean(input.note),
+          ...(existing && existing.state !== clean(input.state) ? { stateAt: now, stateBy: actor } : {}),
+        };
+        if (kind === "receivable" && !body.party) throw new Error("Cari / filo adını girin.");
+        if (kind === "receivable" && !body.amount) throw new Error("Tutarı girin.");
+        if (kind === "asset" && !body.name) throw new Error("Takım / cihaz adını girin.");
+        const next = { ...(existing || { createdAt: now, createdBy: actor }), id, kind, ...body, archived: Boolean(input.archived), updatedAt: now, updatedBy: actor };
+        tx.set("mgmt", id, next);
+        return next;
+      });
+    },
+
     async savePricePolicy(policy) {
       return runTx(async (tx) => {
         const { now, actor } = meta();

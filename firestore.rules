@@ -27,5 +27,6 @@ service cloud.firestore {
     match /settings/{id} { allow read, create, update: if member(); }
     match /workorders/{id} { allow read, create, update: if member(); }
     match /quotes/{id} { allow read, create, update: if member(); }
+    match /mgmt/{id} { allow read, create, update: if member(); }
   }
 }

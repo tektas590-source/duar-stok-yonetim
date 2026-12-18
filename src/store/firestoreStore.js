@@ -28,7 +28,7 @@ export function createFirestoreStore(getActor) {
   return {
     kind: "firestore",
     subscribe(onState, onError) {
-      const state = { ready: false, items: [], movements: [], invoices: [], issues: [], plans: [], settings: [], workorders: [], quotes: [] };
+      const state = { ready: false, items: [], movements: [], invoices: [], issues: [], plans: [], settings: [], workorders: [], quotes: [], mgmt: [] };
       const loaded = new Set();
       const CORE = ["items", "movements", "invoices", "issues"];
       const emit = () => onState({ ...state, ready: CORE.every((k) => loaded.has(k)) });
@@ -48,6 +48,7 @@ export function createFirestoreStore(getActor) {
         listen("plans", collection(db, "plans"), (a, b) => String(b.createdAt).localeCompare(String(a.createdAt)), true),
         listen("settings", collection(db, "settings"), null, true),
         listen("quotes", collection(db, "quotes"), (a, b) => String(b.createdAt).localeCompare(String(a.createdAt)), true),
+        listen("mgmt", collection(db, "mgmt"), null, true),
         listen("workorders", collection(db, "workorders"), (a, b) => String(b.date).localeCompare(String(a.date)), true),
       ];
       return () => stops.forEach((stop) => stop());

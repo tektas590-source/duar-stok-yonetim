@@ -7,6 +7,7 @@ import { CATEGORY_NAMES } from "../../core/categorize.js";
 import { nextPlanNo } from "../../core/plans.js";
 import { buildCompat, splitBrandModel } from "../../core/vehicles.js";
 import { usePolicy, usePricing } from "../pricing.jsx";
+import { DEFAULT_TEMPLATES, GROUP_LABEL } from "../../core/management.js";
 
 const KEY = "duar-quote";
 const k = () => Math.random().toString(36).slice(2);
@@ -142,6 +143,43 @@ function SavedQuotes({ quotes, onOpen, onClose }) {
   );
 }
 
+const tnorm = (s) => String(s || "").toLocaleLowerCase("tr").replace(/[^a-z0-9çğıöşü]+/g, " ").trim();
+
+function GroupToggle({ value, onChange }) {
+  const rec = value === "recommended";
+  return <button type="button" className={`grp-toggle ${rec ? "is-rec" : ""}`} onClick={() => onChange(rec ? "required" : "recommended")} title="Zorunlu / önerilen arasında değiştir">{rec ? "Önerilen" : "Zorunlu"}</button>;
+}
+
+function TemplatePanel({ templates, onApply, onSaveCurrent, onDelete, onClose, canSave }) {
+  const [name, setName] = useState("");
+  return (
+    <section className="panel pad tpl-panel">
+      <div className="panel-head"><h3>Hazır teklif şablonları</h3><button type="button" className="icon-btn sm" onClick={onClose} aria-label="Kapat"><Icon name="close" size={14} /></button></div>
+      <p className="muted">Şablonu seçince parçalar stokta adına göre bulunur, işçilik saatleri eklenir. Stokta bulunamayan parça "elle parça" olarak gelir; alışını yazman yeterli. Her satırdaki <b>Zorunlu / Önerilen</b> düğmesiyle grubu değiştirebilirsin.</p>
+      <div className="tpl-grid">
+        {templates.map((t) => (
+          <article key={t.id} className="tpl-card">
+            <strong>{t.name}</strong>
+            {t.note ? <small className="muted">{t.note}</small> : null}
+            <ul>
+              {(t.lines || []).map((l, i) => <li key={`l${i}`} className={l.group === "recommended" ? "rec" : ""}>{l.sku ? <span className="mono">{l.sku}</span> : null} {l.name}{Number(l.qty) !== 1 ? ` ×${String(l.qty).replace(".", ",")}` : ""}</li>)}
+              {(t.labor || []).map((l, i) => <li key={`j${i}`} className={`job ${l.group === "recommended" ? "rec" : ""}`}>{l.name} · {String(l.hours).replace(".", ",")} sa</li>)}
+            </ul>
+            <div className="tpl-actions">
+              <Button variant="primary" icon="plus" onClick={() => onApply(t)}>Teklife ekle</Button>
+              <button type="button" className="link-btn danger" onClick={() => onDelete(t)}>Sil</button>
+            </div>
+          </article>
+        ))}
+      </div>
+      <form className="tpl-save" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onSaveCurrent(name.trim()); setName(""); } }}>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Şu anki teklifi şablon olarak kaydet: ad yazın (ör. 1.6 HDi bakım)" disabled={!canSave} aria-label="Şablon adı" />
+        <Button type="submit" icon="check" disabled={!canSave || !name.trim()}>Şablon yap</Button>
+      </form>
+    </section>
+  );
+}
+
 export function QuotePage({ params }) {
   const { data, store, run, toast, go } = useApp();
   const policy = usePolicy(data);
@@ -156,6 +194,8 @@ export function QuotePage({ params }) {
   const [pick, setPick] = useState("");
   const [target, setTarget] = useState("");
   const [showPolicy, setShowPolicy] = useState(Boolean(params?.policy));
+  const [showTpl, setShowTpl] = useState(false);
+  const templates = data.settings?.find((x) => x.id === "templates")?.list || DEFAULT_TEMPLATES;
   const plateModels = useMemo(() => buildCompat(data.issues, [], data.workorders).plateModels, [data.issues, data.workorders]);
 
   useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify({ head, lines, labor, qid })); } catch { /* yoksay */ } }, [head, lines, labor, qid]);
@@ -182,6 +222,41 @@ export function QuotePage({ params }) {
   const addJob = (job) => setLabor((ls) => [...ls, { key: k(), name: job?.name || "", hours: job ? String(job.hours) : "1", rate: amountText(policy.laborRate) }]);
   const totals = quoteTotals(rows.map((r) => ({ qty: r.q, price: r.price, cost: r.cost })), laborRows.map((l) => ({ qty: l.q, price: l.price })));
   const below = rows.filter((r) => r.cost > 0 && r.price < r.floor - 0.009);
+  const isRec = (x) => x.group === "recommended";
+  const hasRec = rows.some(isRec) || laborRows.some(isRec);
+  const reqTotals = quoteTotals(rows.filter((r) => !isRec(r)).map((r) => ({ qty: r.q, price: r.price, cost: r.cost })), laborRows.filter((l) => !isRec(l)).map((l) => ({ qty: l.q, price: l.price })));
+  const recTotals = quoteTotals(rows.filter(isRec).map((r) => ({ qty: r.q, price: r.price, cost: r.cost })), laborRows.filter(isRec).map((l) => ({ qty: l.q, price: l.price })));
+
+  const findForTemplate = (tl) => {
+    if (tl.itemId) { const it = items.find((i) => i.id === tl.itemId); if (it) return it; }
+    if (tl.sku) { const it = items.find((i) => looseKey(i.sku) === looseKey(tl.sku)); if (it) return it; }
+    const n = tnorm(tl.name);
+    if (!n) return null;
+    const hits = items.filter((i) => tnorm(i.name).includes(n));
+    return hits.sort((a, b) => (Number(b.stock) > 0) - (Number(a.stock) > 0))[0] || null;
+  };
+  const applyTemplate = (t) => {
+    let found = 0;
+    const newLines = (t.lines || []).map((tl) => {
+      const item = findForTemplate(tl);
+      if (item) found += 1;
+      return item
+        ? { key: k(), itemId: item.id, sku: item.sku, name: item.name, qty: String(tl.qty ?? 1).replace(".", ","), tier: "rec", group: tl.group || "required" }
+        : { key: k(), itemId: null, sku: tl.sku || "", name: tl.name, brand: "", category: "", cost: "", qty: String(tl.qty ?? 1).replace(".", ","), tier: "dengeli", group: tl.group || "required" };
+    });
+    const newLabor = (t.labor || []).map((j) => ({ key: k(), name: j.name, hours: String(j.hours).replace(".", ","), rate: amountText(policy.laborRate), group: j.group || "required" }));
+    setLines((ls) => [...ls, ...newLines]);
+    setLabor((ls) => [...ls, ...newLabor]);
+    setShowTpl(false);
+    toast(`${t.name} eklendi: ${found}/${newLines.length} parça stokta bulundu${newLines.length - found ? `, ${newLines.length - found} parçanın alışını elle yazın` : ""}.`);
+  };
+  const saveTemplates = (list) => run(() => store.saveTemplates(list), "Şablonlar kaydedildi.");
+  const saveCurrentAsTemplate = (name) => saveTemplates([...templates, {
+    id: `tpl-${Date.now().toString(36)}`, name, note: head.vehicle || "",
+    lines: rows.map((r) => ({ itemId: r.item?.id || null, sku: r.item?.sku || r.sku || "", name: r.item?.name || r.name || "", qty: r.q, group: r.group || "required" })),
+    labor: laborRows.filter((l) => l.name).map((l) => ({ name: l.name, hours: l.q, group: l.group || "required" })),
+  }]);
+  const deleteTemplate = (t) => saveTemplates(templates.filter((x) => x.id !== t.id));
 
   const addItem = (text) => {
     const kk = looseKey(text);
@@ -215,8 +290,8 @@ export function QuotePage({ params }) {
   const saveQuote = async () => {
     const payload = {
       id: qid || undefined, no: current?.no || nextQuoteNo(), head,
-      lines: rows.map((r) => ({ itemId: r.item?.id || null, sku: r.item?.sku || r.sku || "", name: r.item?.name || r.name || "", brand: r.brand || "", category: r.item?.category || r.category || "", qty: r.q, cost: round(r.cost, 3), list: r.list ? round(r.list, 3) : null, disc: r.disc ?? null, price: round(r.price, 3) })),
-      labor: laborRows.filter((l) => l.name || l.price).map((l) => ({ name: l.name || "", hours: l.q, rate: round(l.price, 3), disc: l.disc ?? null })),
+      lines: rows.map((r) => ({ itemId: r.item?.id || null, sku: r.item?.sku || r.sku || "", name: r.item?.name || r.name || "", brand: r.brand || "", category: r.item?.category || r.category || "", qty: r.q, cost: round(r.cost, 3), list: r.list ? round(r.list, 3) : null, disc: r.disc ?? null, price: round(r.price, 3), group: r.group || "required" })),
+      labor: laborRows.filter((l) => l.name || l.price).map((l) => ({ name: l.name || "", hours: l.q, rate: round(l.price, 3), disc: l.disc ?? null, group: l.group || "required" })),
       totals: { ...totals, discount: totalDisc },
     };
     let saved = null;
@@ -226,20 +301,25 @@ export function QuotePage({ params }) {
   // Kayıtlı teklifi düzenleyiciye yükle (fiyatlar kaydedildiği gibi gelir).
   const openQuote = (q) => {
     setHead({ ...blankHead, ...(q.head || {}) });
-    setLines((q.lines || []).map((l) => { const has = l.itemId && items.some((i) => i.id === l.itemId); return { key: k(), itemId: has ? l.itemId : null, sku: l.sku, name: l.name, brand: l.brand || "", category: l.category || "", cost: has ? undefined : amountText(l.cost), qty: String(l.qty), tier: "manual", price: amountText(l.price), ...(l.list ? { list: amountText(l.list) } : {}) }; }));
-    setLabor((q.labor || []).map((l) => ({ key: k(), name: l.name, hours: String(l.hours).replace(".", ","), rate: amountText(l.rate) })));
+    setLines((q.lines || []).map((l) => { const has = l.itemId && items.some((i) => i.id === l.itemId); return { key: k(), itemId: has ? l.itemId : null, sku: l.sku, name: l.name, brand: l.brand || "", category: l.category || "", cost: has ? undefined : amountText(l.cost), qty: String(l.qty), tier: "manual", price: amountText(l.price), group: l.group || "required", ...(l.list ? { list: amountText(l.list) } : {}) }; }));
+    setLabor((q.labor || []).map((l) => ({ key: k(), name: l.name, hours: String(l.hours).replace(".", ","), rate: amountText(l.rate), group: l.group || "required" })));
     setQid(q.id); setTarget(""); setShowSaved(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const text = () => {
-    const ls = [
-      `*Fiyat teklifi*${head.plate ? ` · ${head.plate}` : ""}${head.vehicle ? ` (${head.vehicle})` : ""}`,
-      ...rows.map((r) => `• ${r.item?.name || r.name}${r.brand ? ` (${r.brand})` : ""}${r.q !== 1 ? ` x${qty(r.q)}` : ""}: ${money(r.price * r.q * 1.2)}${r.disc > 0 && !r.overList ? ` (%${String(r.disc).replace(".", ",")} indirimli)` : ""}`),
-      ...laborRows.filter((l) => l.name).map((l) => `• ${l.name}: ${money(l.price * l.q * 1.2)}`),
-      `*Toplam (KDV dahil): ${money(totals.gross)}*`,
-    ];
-    return ls.join("\n");
+    const partLine = (r) => `• ${r.item?.name || r.name}${r.brand ? ` (${r.brand})` : ""}${r.q !== 1 ? ` x${qty(r.q)}` : ""}: ${money(r.price * r.q * 1.2)}${r.disc > 0 && !r.overList ? ` (%${String(r.disc).replace(".", ",")} indirimli)` : ""}`;
+    const jobLine = (l) => `• ${l.name}: ${money(l.price * l.q * 1.2)}`;
+    const head1 = `*Fiyat teklifi*${head.plate ? ` · ${head.plate}` : ""}${head.vehicle ? ` (${head.vehicle})` : ""}`;
+    if (!hasRec) return [head1, ...rows.map(partLine), ...laborRows.filter((l) => l.name).map(jobLine), `*Toplam (KDV dahil): ${money(totals.gross)}*`].join("\n");
+    return [
+      head1, "", `*${GROUP_LABEL.required}*`,
+      ...rows.filter((r) => !isRec(r)).map(partLine), ...laborRows.filter((l) => l.name && !isRec(l)).map(jobLine),
+      `Ara toplam: ${money(reqTotals.gross)}`, "", `*${GROUP_LABEL.recommended}*`,
+      ...rows.filter(isRec).map(partLine), ...laborRows.filter((l) => l.name && isRec(l)).map(jobLine),
+      `Ara toplam: ${money(recTotals.gross)}`, "",
+      `*Yalnız zorunlu (KDV dahil): ${money(reqTotals.gross)}*`, `*Önerilenlerle birlikte: ${money(totals.gross)}*`,
+    ].join("\n");
   };
   const copy = async () => { try { await navigator.clipboard.writeText(text()); toast("Teklif metni kopyalandı; WhatsApp'a yapıştırabilirsiniz."); } catch { toast("Kopyalanamadı.", "bad"); } };
   const toPlan = async () => {
@@ -255,13 +335,15 @@ export function QuotePage({ params }) {
     const w = window.open("", "_blank", "width=800,height=900");
     if (!w) return;
     const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    const body = [...rows.map((r) => [r.item?.sku || r.sku, [r.item?.name || r.name, r.brand].filter(Boolean).join(" · "), r.q, r.list && !r.overList ? r.list : r.price, r.list && !r.overList ? r.disc : 0, r.price]), ...laborRows.filter((l) => l.name).map((l) => ["", l.name, l.q, l.price > policy.laborRate ? l.price : policy.laborRate, l.price > policy.laborRate ? 0 : l.disc || 0, l.price])]
-      .map(([s, n, q, lp, d, p]) => `<tr><td>${esc(s)}</td><td>${esc(n)}</td><td class="r">${esc(qty(q))}</td><td class="r">${esc(money(lp))}</td><td class="r">${d ? `%${esc(String(d).replace(".", ","))}` : "—"}</td><td class="r">${esc(money(p * q))}</td></tr>`).join("");
-    w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Fiyat teklifi</title><style>body{font:14px system-ui,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px}td,th{border-bottom:1px solid #ddd;padding:7px 6px;text-align:left}th{font-size:11px;color:#666;text-transform:uppercase}.r{text-align:right}.tot{margin-top:14px;text-align:right;font-size:15px}.muted{color:#666}</style></head><body>
+    const allRows = [...rows.map((r) => [r.item?.sku || r.sku, [r.item?.name || r.name, r.brand].filter(Boolean).join(" · "), r.q, r.list && !r.overList ? r.list : r.price, r.list && !r.overList ? r.disc : 0, r.price, isRec(r)]), ...laborRows.filter((l) => l.name).map((l) => ["", l.name, l.q, l.price > policy.laborRate ? l.price : policy.laborRate, l.price > policy.laborRate ? 0 : l.disc || 0, l.price, isRec(l)])];
+    const tr = ([s, n, q, lp, d, p]) => `<tr><td>${esc(s)}</td><td>${esc(n)}</td><td class="r">${esc(qty(q))}</td><td class="r">${esc(money(lp))}</td><td class="r">${d ? `%${esc(String(d).replace(".", ","))}` : "—"}</td><td class="r">${esc(money(p * q))}</td></tr>`;
+    const section = (label, list, sub) => `<tr class="g"><td colspan="5">${esc(label)}</td><td class="r">${esc(money(sub))}</td></tr>${list.map(tr).join("")}`;
+    const body = hasRec ? section(GROUP_LABEL.required, allRows.filter((x) => !x[6]), reqTotals.net) + section(GROUP_LABEL.recommended, allRows.filter((x) => x[6]), recTotals.net) : allRows.map(tr).join("");
+    w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Fiyat teklifi</title><style>body{font:14px system-ui,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px}td,th{border-bottom:1px solid #ddd;padding:7px 6px;text-align:left}th{font-size:11px;color:#666;text-transform:uppercase}.r{text-align:right}.tot{margin-top:14px;text-align:right;font-size:15px}.muted{color:#666}tr.g td{background:#f3f3f3;font-weight:700;font-size:12px}</style></head><body>
       <h1>Fiyat teklifi</h1><div class="muted">${esc(new Date().toLocaleDateString("tr-TR"))}</div>
       <p><b>${esc(head.plate)}</b> ${esc(head.vehicle)}<br>${esc(head.customer)} ${esc(head.phone)}</p>
       <table><thead><tr><th>Kod</th><th>Parça / işçilik</th><th class="r">Adet</th><th class="r">Liste fiyatı</th><th class="r">İskonto</th><th class="r">Net tutar</th></tr></thead><tbody>${body}</tbody></table>
-      <div class="tot">${totalDisc ? `Toplam iskonto %${esc(String(totalDisc).replace(".", ","))}<br>` : ""}Ara toplam ${esc(money(totals.net))}<br>KDV %20 ${esc(money(totals.vat))}<br><b>Genel toplam ${esc(money(totals.gross))}</b></div>
+      <div class="tot">${totalDisc ? `Toplam iskonto %${esc(String(totalDisc).replace(".", ","))}<br>` : ""}Ara toplam ${esc(money(totals.net))}<br>KDV %20 ${esc(money(totals.vat))}<br><b>Genel toplam ${esc(money(totals.gross))}</b>${hasRec ? `<br><span class="muted">Yalnız zorunlu kalemler: ${esc(money(reqTotals.gross))} (KDV dahil)</span>` : ""}</div>
       <script>setTimeout(()=>print(),300)</script></body></html>`);
     w.document.close();
   };
@@ -269,8 +351,9 @@ export function QuotePage({ params }) {
   return (
     <div className="page">
       <PageHead eyebrow="FİYAT" title="Fiyat teklifi" text="Parçaları ekle; her biri için Uygun, Dengeli ve Kârlı fiyatı gör. Kârını ve zarar sınırını anında takip et, müşteriye söyleyeceğin toplama göre ayarla."
-        actions={<><Button icon="receipt" onClick={() => setShowSaved(!showSaved)}>Kayıtlı teklifler{savedQuotes.length ? <b className="btn-badge">{savedQuotes.length}</b> : null}</Button><Button icon="edit" onClick={() => setShowPolicy(!showPolicy)}>Kâr kuralları</Button>{lines.length || labor.length ? <Button icon="undo" onClick={reset}>Temizle</Button> : null}</>} />
+        actions={<><Button icon="clipboard" onClick={() => setShowTpl(!showTpl)}>Şablonlar</Button><Button icon="receipt" onClick={() => setShowSaved(!showSaved)}>Kayıtlı teklifler{savedQuotes.length ? <b className="btn-badge">{savedQuotes.length}</b> : null}</Button><Button icon="edit" onClick={() => setShowPolicy(!showPolicy)}>Kâr kuralları</Button>{lines.length || labor.length ? <Button icon="undo" onClick={reset}>Temizle</Button> : null}</>} />
       {showPolicy ? <PolicyEditor policy={policy} onClose={() => setShowPolicy(false)} /> : null}
+      {showTpl ? <TemplatePanel templates={templates} onApply={applyTemplate} onSaveCurrent={saveCurrentAsTemplate} onDelete={deleteTemplate} onClose={() => setShowTpl(false)} canSave={rows.length > 0 || laborRows.length > 0} /> : null}
       {showSaved ? <SavedQuotes quotes={savedQuotes} onOpen={openQuote} onClose={() => setShowSaved(false)} /> : null}
       {current ? <p className="quote-editing"><Icon name="receipt" size={15} /><span><b>{current.no}</b> açık · {QUOTE_STATUS[current.status] || current.status} · {dateLabel(String(current.createdAt).slice(0, 10))}. Değişiklikleri "Teklifi güncelle" ile kaydedin.</span><button type="button" className="link-btn" onClick={reset}>Yeni teklif</button></p> : null}
 
@@ -299,7 +382,7 @@ export function QuotePage({ params }) {
                 const pct = r.cost > 0 ? Math.round((profit / r.cost) * 100) : null;
                 const low = r.cost > 0 && r.price < r.floor - 0.009;
                 return (
-                  <article key={r.key} className={`ql ${low ? "is-low" : ""}`}>
+                  <article key={r.key} className={`ql ${low ? "is-low" : ""} ${isRec(r) ? "is-rec" : ""}`}>
                     <header>
                       {r.item ? <div className="ql-name"><strong>{r.item.name}</strong><small className="mono">{r.item.sku} · stok {qty(r.item.stock)} · {r.item.category || "kategorisiz"}{r.pr?.lastSale ? ` · son satış ${money(r.pr.lastSale.unit)}` : ""}</small></div>
                         : <div className="ql-manual">
@@ -308,6 +391,7 @@ export function QuotePage({ params }) {
                             <input type="text" inputMode="decimal" min="0" step="0.01" value={lines.find((x) => x.key === r.key)?.cost ?? ""} onChange={(e) => setLine(r.key, { cost: e.target.value })} onBlur={(e) => e.target.value && setLine(r.key, { cost: amountText(toAmount(e.target.value)) })} placeholder="Alış ₺ (KDV hariç)" aria-label="Alış fiyatı" />
                             <select value={r.category} onChange={(e) => setLine(r.key, { category: e.target.value })} aria-label="Kategori"><option value="">Kategori (isteğe bağlı)</option>{CATEGORY_NAMES.map((c) => <option key={c}>{c}</option>)}</select>
                           </div>}
+                      <GroupToggle value={r.group} onChange={(g) => setLine(r.key, { group: g })} />
                       <label className="ql-qty"><span>Adet</span><input type="text" inputMode="decimal" min="0" step="any" value={r.qty} onChange={(e) => setLine(r.key, { qty: e.target.value })} /></label>
                       <button type="button" className="icon-btn sm danger" onClick={() => setLines((ls) => ls.filter((x) => x.key !== r.key))} aria-label="Kaldır"><Icon name="close" size={14} /></button>
                     </header>
@@ -347,7 +431,7 @@ export function QuotePage({ params }) {
             {laborRows.length ? <div className="labor-head"><span>İş</span><span>Saat</span><span>Saat ücreti</span><span>İsk. %</span><span>Tutar</span><span /></div> : null}
             {laborRows.map((l) => (
               <div key={l.key} className="labor-row">
-                <input value={l.name} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, name: e.target.value } : x)))} placeholder="Yapılacak iş" aria-label="İşçilik adı" list="quote-jobs" />
+                <div className="labor-name"><input value={l.name} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, name: e.target.value } : x)))} placeholder="Yapılacak iş" aria-label="İşçilik adı" list="quote-jobs" /><GroupToggle value={l.group} onChange={(g) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, group: g } : x)))} /></div>
                 <input type="text" inputMode="decimal" min="0" step="0.25" value={l.hours ?? l.qty ?? ""} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, hours: e.target.value } : x)))} aria-label="Saat" />
                 <input type="text" inputMode="decimal" min="0" step="1" value={l.rate ?? l.price ?? ""} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: e.target.value } : x)))} onBlur={(e) => e.target.value && setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: amountText(toAmount(e.target.value)) } : x)))} aria-label="Saat ücreti" />
                 <input type="text" inputMode="decimal" min="0" max="100" step="0.01" value={l.disc === null || l.disc === undefined ? "" : amountText(l.disc, 0)} onChange={(e) => setLabor((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: amountText(priceFromDiscount(policy.laborRate, toAmount(e.target.value))) } : x)))} aria-label="İşçilik iskonto yüzdesi" title={`eDMS saat ücreti ${money(policy.laborRate)} üzerinden iskonto`} className={l.price > policy.laborRate ? "warn" : ""} />
@@ -367,6 +451,12 @@ export function QuotePage({ params }) {
           <section className="panel pad quote-sum">
             <h3>Teklif özeti</h3>
             <div className="qs-big"><span>Müşteriye (KDV dahil) · tıkla kopyala</span><strong><Amt value={totals.gross} /></strong></div>
+            {hasRec ? (
+              <div className="qs-groups">
+                <div><span>{GROUP_LABEL.required}</span><b><Amt value={reqTotals.gross} /></b></div>
+                <div className="rec"><span>{GROUP_LABEL.recommended}</span><b><Amt value={recTotals.gross} /></b></div>
+              </div>
+            ) : null}
             <dl>
               <div><dt>Parça</dt><dd><Amt value={totals.parts} /></dd></div>
               <div><dt>İşçilik</dt><dd><Amt value={totals.labor} /></dd></div>

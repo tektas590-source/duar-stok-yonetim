@@ -4,6 +4,7 @@ import { useApp } from "../context.js";
 import { dateLabel, looseKey, qty, todayKey, toNumber } from "../../core/format.js";
 import { invoiceReady, nextPlanNo, partReady, PLAN_TABS, planReadiness, planTab, reservedMap } from "../../core/plans.js";
 import { buildCompat, splitBrandModel } from "../../core/vehicles.js";
+import { APPROVAL_FROM, APPROVAL_VIA } from "../../core/management.js";
 
 const key = () => Math.random().toString(36).slice(2);
 const emptyLine = (source = "stock") => ({ key: key(), source, sku: "", name: "", brand: "", qty: "1", arrived: false, invoiced: false });
@@ -100,12 +101,34 @@ function PlanForm({ plan, onClose }) {
   );
 }
 
+function ApprovalForm({ plan, onClose }) {
+  const { store, run } = useApp();
+  const a = plan.approval || {};
+  const [f, setF] = useState({ from: a.from || "individual", via: a.via || "whatsapp", by: a.by || plan.customer || "", ref: a.ref || "", note: a.note || "" });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async () => { if (await run(() => store.setPlanApproval(plan.id, f), `${plan.plate || plan.no}: müşteri onayı kaydedildi.`)) onClose(); };
+  const clear = async () => { if (await run(() => store.setPlanApproval(plan.id, null), "Onay kaldırıldı.")) onClose(); };
+  return (
+    <Modal title="Müşteri onayı" subtitle={`${plan.plate || ""} ${plan.customer || ""} · onaysız işe geçme`} onClose={onClose}
+      footer={<>{plan.approval ? <button type="button" className="link-btn danger" onClick={clear}>Onayı kaldır</button> : <span />}<Button variant="primary" icon="check" onClick={save}>Onay alındı</Button></>}>
+      <div className="form-grid cols-2">
+        <Field label="Onay veren taraf"><select value={f.from} onChange={set("from")}>{Object.entries(APPROVAL_FROM).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Nasıl alındı"><select value={f.via} onChange={set("via")}>{Object.entries(APPROVAL_VIA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Onaylayan kişi"><input value={f.by} onChange={set("by")} placeholder="ad soyad / eksper / filo yetkilisi" /></Field>
+        <Field label="Onay kodu / dosya no" hint="sigorta dosya no, filo onay kodu"><input value={f.ref} onChange={set("ref")} /></Field>
+        <Field label="Not" className="span-2"><input value={f.note} onChange={set("note")} placeholder="ör. sadece zorunlu kalemler onaylandı" /></Field>
+      </div>
+    </Modal>
+  );
+}
+
 export function PlansPage({ params }) {
   const { data, store, run } = useApp();
   const plans = data.plans || [];
   const [tab, setTab] = useState("waiting");
   const [query, setQuery] = useState(params?.q || "");
   const [editing, setEditing] = useState(params?.new ? "new" : null);
+  const [approving, setApproving] = useState(null);
   const reserved = useMemo(() => reservedMap(plans, data.items), [plans, data.items]);
   // Her tespitin parça durumu ve sekmesi (satışı yapılmış olsa da eksik varsa Bekliyor).
   const rows = useMemo(() => plans.map((p) => { const ready = planReadiness(p, data.items, reserved); return { p, ready, tab: planTab(p, ready) }; }), [plans, data.items, reserved]);
@@ -141,6 +164,9 @@ export function PlansPage({ params }) {
                 </header>
                 {p.status === "done" ? <p className="plan-when sold"><Icon name="check" size={13} />Satışı yapıldı{p.issueNo ? ` · ${p.issueNo}` : ""}{p.statusAt ? ` · ${dateLabel(String(p.statusAt).slice(0, 10))}` : ""}</p>
                   : p.expected ? <p className={`plan-when ${overdue ? "warn" : ""}`}><Icon name="clipboard" size={13} />Geliş: {dateLabel(p.expected)}{overdue ? " · gecikti" : ""}</p> : null}
+                {p.status !== "cancelled" ? (p.approval
+                  ? <button type="button" className="plan-approval ok" onClick={() => setApproving(p)} title="Onayı düzenle"><Icon name="check" size={13} />Onaylı · {APPROVAL_FROM[p.approval.from] || p.approval.from} · {APPROVAL_VIA[p.approval.via] || p.approval.via}{p.approval.by ? ` · ${p.approval.by}` : ""}{p.approval.ref ? ` · ${p.approval.ref}` : ""}<small>{dateLabel(String(p.approval.at).slice(0, 10))}</small></button>
+                  : <button type="button" className="plan-approval bad" onClick={() => setApproving(p)}><Icon name="alert" size={13} />Müşteri onayı yok · onay al ve kaydet</button>) : null}
                 {p.note ? <p className="plan-note">{p.note}</p> : null}
                 <ul className="plan-items">
                   {ready.map((l) => (
@@ -178,6 +204,7 @@ export function PlansPage({ params }) {
       ) : (
         <section className="panel pad"><Empty icon="clipboard" title={tab === "waiting" ? "Bekleyen tespit yok" : "Kayıt yok"} text={tab === "waiting" ? "Gelecek bir araç için parça tespitini kaydet; unutma derdi kalmasın." : null} action={tab === "waiting" ? <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>Yeni tespit</Button> : null} /></section>
       )}
+      {approving ? <ApprovalForm plan={approving} onClose={() => setApproving(null)} /> : null}
       {editing ? <PlanForm plan={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
     </div>
   );
