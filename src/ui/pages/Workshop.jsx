@@ -544,7 +544,7 @@ function PushAdmin({ staff }) {
       <div className="panel-head"><h3>Telefon bildirimleri</h3>{info?.configured ? <Button icon="bell" onClick={test}>Kendime deneme gönder</Button> : null}</div>
       {info === null ? <p className="muted">Kontrol ediliyor…</p> : info.configured
         ? <p className="push-on"><Icon name="check" size={14} />Bildirim sunucusu hazır. Araç atanınca ustaya, iş teslime hazır olunca işi açan danışmana bildirim gider.</p>
-        : <p className="price-warn"><Icon name="alert" size={15} />Sunucu kurulumu eksik ({[!info.serviceAccount ? "hizmet hesabı anahtarı" : "", !info.vapidKey ? "web push anahtarı" : ""].filter(Boolean).join(" + ")}). Kurulana kadar uyarı sadece uygulama açıkken çalışır; WhatsApp düğmesi her zaman çalışır.</p>}
+        : <p className="price-warn"><Icon name="alert" size={15} />Sunucu kurulumu eksik: Vercel'e FIREBASE_SERVICE_ACCOUNT (Firebase hizmet hesabı anahtarı) eklenmeli. Kurulana kadar uyarı sadece uygulama açıkken çalışır; WhatsApp düğmesi her zaman çalışır.</p>}
       <ul className="mini-list">
         {staff.filter((p) => p.role !== "yonetici").map((p) => <li key={p.id}><span><b>{p.name}</b> {ROLES[p.role]?.label}{!p.email ? " · e-posta yok" : ""}{!p.phone ? " · telefon yok (WhatsApp için gerekli)" : ""}</span><small className={byEmail.get(p.email) ? "ok" : "warn"}>{p.email ? (byEmail.get(p.email) ? `${byEmail.get(p.email)} telefonda açık` : "bildirim açılmamış") : "—"}</small></li>)}
       </ul>

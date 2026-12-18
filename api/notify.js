@@ -3,7 +3,7 @@
 //
 // Ortam değişkenleri (Vercel → Project → Settings → Environment Variables):
 //   FIREBASE_SERVICE_ACCOUNT  Firebase → Proje ayarları → Hizmet hesapları → "Yeni özel anahtar oluştur" JSON'unun tamamı
-//   VAPID_PUBLIC_KEY          Firebase → Proje ayarları → Cloud Messaging → Web Push sertifikaları → anahtar çifti (açık anahtar)
+//   VAPID_PUBLIC_KEY          (isteğe bağlı) koddaki açık anahtarı değiştirmek için
 //
 // GET  /api/notify            → { configured, vapidKey }   (herkese açık; gizli bilgi içermez)
 // POST /api/notify            → Authorization: Bearer <Firebase ID token>
@@ -14,6 +14,8 @@ import crypto from "node:crypto";
 
 const PROJECT = "duar-stok-yonetim";
 const OWNER = "tektas590@gmail.com";
+// Web Push açık anahtarı (Firebase → Cloud Messaging → Web Push sertifikaları). Gizli değildir.
+const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY || "BPhCm5hWHBCChDDiXo74lTK1z1bF9JAaP3pcKBt4YJJX0FRLvzFDLlPloOCO1Enobfn892dgNShTWQzUCAa-it4";
 const FS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
@@ -131,7 +133,7 @@ export default async function handler(req, res) {
   res.setHeader("cache-control", "no-store");
   const sa = serviceAccount();
   if (req.method === "GET") {
-    res.status(200).json({ configured: Boolean(sa && process.env.VAPID_PUBLIC_KEY), serviceAccount: Boolean(sa), vapidKey: process.env.VAPID_PUBLIC_KEY || null });
+    res.status(200).json({ configured: Boolean(sa), serviceAccount: Boolean(sa), vapidKey: VAPID_PUBLIC });
     return;
   }
   if (req.method !== "POST") { res.status(405).json({ error: "Yalnız POST." }); return; }

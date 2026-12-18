@@ -17,7 +17,8 @@ test("api/notify: kurulum yokken GET bilgi verir, POST reddeder", async () => {
   delete process.env.FIREBASE_SERVICE_ACCOUNT; delete process.env.VAPID_PUBLIC_KEY;
   const { default: handler } = await import(`../api/notify.js?a=${Date.now()}`);
   const r1 = fakeRes(); await handler({ method: "GET", headers: {} }, r1);
-  assert.deepEqual(r1.body, { configured: false, serviceAccount: false, vapidKey: null });
+  assert.equal(r1.body.configured, false);
+  assert.match(r1.body.vapidKey, /^B[\w-]{86}$/);
   const r2 = fakeRes(); await handler({ method: "POST", headers: {}, body: {} }, r2);
   assert.equal(r2.code, 503);
 });

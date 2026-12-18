@@ -36,9 +36,9 @@ async function sha(text) {
 export async function pushState() {
   if (!pushSupported()) return isIOS() && !isStandalone() ? "ios-install" : "unsupported";
   if (Notification.permission === "denied") return "denied";
-  const info = await pushServer();
-  if (!info.configured) return Notification.permission === "granted" ? "server-missing" : "off";
-  try { return Notification.permission === "granted" && localStorage.getItem("duar-push-token") ? "on" : "off"; } catch { return "off"; }
+  let saved = null;
+  try { saved = localStorage.getItem("duar-push-token"); } catch { /* yoksay */ }
+  return Notification.permission === "granted" && saved ? "on" : "off";
 }
 
 // Kullanıcı düğmeye basınca çağrılır (iPhone izin penceresi yalnız dokunuşla açılır).
@@ -49,7 +49,7 @@ export async function enablePush(staff) {
   const reg = await registerSW();
   await navigator.serviceWorker.ready;
   const info = await pushServer();
-  if (!info.configured || !info.vapidKey) return { token: null, note: "Uygulama açıkken uyarı çalışıyor. Kapalıyken bildirim için yöneticinin sunucu kurulumunu tamamlaması gerekiyor." };
+  if (!info.vapidKey) return { token: null, note: "Uygulama açıkken uyarı çalışıyor. Kapalıyken bildirim için sunucu kurulumu gerekiyor." };
   const { getMessaging, getToken } = await import("firebase/messaging");
   const token = await getToken(getMessaging(app), { vapidKey: info.vapidKey, serviceWorkerRegistration: reg });
   if (!token) throw new Error("Bildirim anahtarı alınamadı.");
