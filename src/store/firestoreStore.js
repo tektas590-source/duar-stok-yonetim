@@ -2,6 +2,7 @@
 import { collection, doc, limit, onSnapshot, orderBy, query, runTransaction } from "firebase/firestore";
 import { db } from "../firebase.js";
 import { createOps } from "./ops.js";
+import { isFloor } from "../core/workshop.js";
 
 const MOVEMENT_LIMIT = 5000;
 
@@ -27,10 +28,12 @@ export function createFirestoreStore(getActor) {
 
   return {
     kind: "firestore",
-    subscribe(onState, onError) {
+    // role: usta/çırak yalnız atölye verisini dinler (stok, fatura, hareket indirilmez).
+    subscribe(onState, onError, { role } = {}) {
       const state = { ready: false, items: [], movements: [], invoices: [], issues: [], plans: [], settings: [], workorders: [], quotes: [], mgmt: [], jobs: [] };
       const loaded = new Set();
-      const CORE = ["items", "movements", "invoices", "issues"];
+      const floor = isFloor(role);
+      const CORE = floor ? ["jobs", "mgmt"] : ["items", "movements", "invoices", "issues"];
       const emit = () => onState({ ...state, ready: CORE.every((k) => loaded.has(k)) });
       // optional: okunamazsa (ör. kural henüz yayınlanmadı) uygulamayı bekletmez.
       const listen = (key, ref, sorter, optional = false) => onSnapshot(ref, (snap) => {
@@ -40,6 +43,14 @@ export function createFirestoreStore(getActor) {
         emit();
       }, (error) => { console.error(`${key} okunamadı`, error); if (optional) { state[key] = []; emit(); } else onError?.(error); });
       const byDate = (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt).localeCompare(String(a.createdAt));
+      if (floor) {
+        const stopsFloor = [
+          listen("settings", collection(db, "settings"), null, true),
+          listen("mgmt", collection(db, "mgmt"), null, true),
+          listen("jobs", collection(db, "jobs"), (a, b) => String(b.createdAt).localeCompare(String(a.createdAt)), true),
+        ];
+        return () => stopsFloor.forEach((stop) => stop());
+      }
       const stops = [
         listen("items", collection(db, "items")),
         listen("movements", query(collection(db, "movements"), orderBy("createdAt", "desc"), limit(MOVEMENT_LIMIT))),

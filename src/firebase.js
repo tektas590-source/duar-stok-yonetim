@@ -7,7 +7,7 @@ import {
   createUserWithEmailAndPassword, getAuth, onAuthStateChanged, sendEmailVerification,
   sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
-import { deleteDoc, doc, getDoc, getDocs, collection, getFirestore, setDoc } from "firebase/firestore";
+import { deleteDoc, doc, getDoc, getDocs, collection, getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, setDoc } from "firebase/firestore";
 
 export const OWNER_EMAIL = "tektas590@gmail.com";
 
@@ -30,7 +30,19 @@ export const appCheck = app && typeof window !== "undefined" && RECAPTCHA_SITE_K
   ? initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true })
   : null;
 export const auth = app ? getAuth(app) : null;
-export const db = app ? getFirestore(app) : null;
+// Veriler cihazda (IndexedDB) saklanır: uygulama tekrar açılınca her şey baştan
+// okunmaz, yalnız değişenler gelir. Ücretsiz plandaki günlük okuma kotasını korur.
+function makeDb() {
+  if (!app) return null;
+  if (typeof window === "undefined") return getFirestore(app);
+  try {
+    return initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  } catch (error) {
+    console.warn("Firestore önbelleği açılamadı", error);
+    return getFirestore(app);
+  }
+}
+export const db = makeDb();
 
 const AUTH_ERRORS = {
   "auth/invalid-credential": "E-posta veya şifre hatalı.",

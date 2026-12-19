@@ -76,7 +76,7 @@ function Shell({ store, user, role: rawRole }) {
   const [theme, toggleTheme] = useTheme();
   const [aiOpen, setAiOpen] = useState(false);
 
-  useEffect(() => store.subscribe(setData, (e) => toast(`Veri okunamadı: ${e.message}`, "bad")), [store]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => store.subscribe(setData, (e) => toast(/quota|resource-exhausted/i.test(`${e.code} ${e.message}`) ? "Firebase günlük okuma kotası doldu; uygulama telefondaki kayıtlı verilerle açık. Kota her gün saat 11:00'de (TSİ) sıfırlanır." : `Veri okunamadı: ${e.message}`, "bad"), { role }), [store, role]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onHash = () => setRoute((r) => { const p = canSee(role, readRoute()) ? readRoute() : homePage(role); return p === r.page ? r : { page: p, params: null, n: r.n + 1 }; });
     window.addEventListener("hashchange", onHash);
@@ -90,7 +90,12 @@ function Shell({ store, user, role: rawRole }) {
   }, []);
   const run = useCallback(async (fn, success) => {
     try { await fn(); if (success) toast(success, "ok"); return true; }
-    catch (error) { console.error(error); toast(error.message || "İşlem tamamlanamadı.", "bad"); return false; }
+    catch (error) {
+      console.error(error);
+      const quota = /quota|resource-exhausted/i.test(`${error?.code} ${error?.message}`);
+      toast(quota ? "Firebase günlük ücretsiz kotası doldu; bu işlem kaydedilemedi. Kota her gün saat 11:00'de (TSİ) sıfırlanır." : error.message || "İşlem tamamlanamadı.", "bad");
+      return false;
+    }
   }, [toast]);
   const go = useCallback((pageIn, params = null) => {
     const page = canSee(role, pageIn) ? pageIn : homePage(role);
