@@ -91,3 +91,34 @@ test("store: iş kartı, sayaç, kalite kontrol zorunlu, beceri", async () => {
   await store.addJobNote(job.id, "arka balata da bitmek üzere");
   assert.equal(s.jobs[0].notes.length, 1);
 });
+
+test("çırak genel puanı: değerlendirilmeyen 0, 100'lük, ekip ortalaması", async () => {
+  const { apprenticeScores } = await import("../src/core/workshop.js");
+  const r = apprenticeScores([
+    { id: "c1", name: "Can", role: "cirak", skills: { "Bakım": { level: 3 }, "Balata": { level: 2 } } },
+    { id: "c2", name: "Kerem", role: "cirak", skills: {} },
+    { id: "u1", name: "Ali", role: "usta" },
+  ], ["Bakım", "Balata", "Triger"]);
+  assert.equal(r.rows.length, 2);
+  assert.equal(r.rows[0].name, "Can");
+  assert.equal(r.rows[0].score, 56); // (3+2+0)/3 = 1,67 → %56
+  assert.equal(r.rows[0].solo, 2);
+  assert.equal(r.rows[1].score, 0);
+  assert.equal(r.team, 28);
+});
+
+test("çırak görev puanı: bugün ve hafta (pazartesiden, pazar hariç)", async () => {
+  const { apprenticeTaskScores, APPRENTICE_TASKS } = await import("../src/core/workshop.js");
+  const all = Object.fromEntries(APPRENTICE_TASKS.map(([id]) => [id, { done: true }]));
+  const half = Object.fromEntries(APPRENTICE_TASKS.slice(0, 3).map(([id]) => [id, { done: true }]));
+  const now = new Date("2026-12-23T15:00:00"); // çarşamba
+  const docs = [
+    { id: "routine_daily_2026-12-21_c_c1", checks: all },  // pazartesi 100
+    { id: "routine_daily_2026-12-22_c_c1", checks: half }, // salı 50
+    // çarşamba (bugün) 0
+  ];
+  const r = apprenticeTaskScores("c1", docs, { now });
+  assert.equal(r.today, 0);
+  assert.equal(r.week, 50); // (100 + 50 + 0) / 3
+  assert.equal(r.history.length, 7);
+});

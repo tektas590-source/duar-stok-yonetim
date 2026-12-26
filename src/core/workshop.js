@@ -162,6 +162,45 @@ export const APPRENTICE_TASKS = [
   ["c-kapanis", "Kapanışta kompresör, ışıklar, lift kapatıldı"],
 ];
 
+// Çırak genel puanı: matristeki tüm işlerin seviye ortalaması (değerlendirilmemiş = 0),
+// 3 üzerinden ve 100'lük olarak. jobNames: işçilik listesi.
+export function apprenticeScores(staff, jobNames = []) {
+  const list = (staff || []).filter((s) => s.role === "cirak" && !s.archived);
+  const rows = list.map((s) => {
+    const names = [...new Set([...jobNames, ...Object.keys(s.skills || {})])];
+    const levels = names.map((n) => Number(s.skills?.[n]?.level) || 0);
+    const avg = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;
+    return { id: s.id, name: s.name, jobs: names.length, rated: levels.filter((v) => v > 0).length, solo: levels.filter((v) => v >= 2).length, avg: round(avg, 2), score: Math.round((avg / 3) * 100) };
+  }).sort((a, b) => b.score - a.score);
+  const team = rows.length ? Math.round(rows.reduce((t, r) => t + r.score, 0) / rows.length) : null;
+  return { rows, team };
+}
+
+// Çırak görev puanı: günlük görev listesinin tamamlanma oranı.
+// docs: mgmt kayıtları; günlük kayıt kimliği routine_daily_<YYYY-MM-DD>_c_<staffId>.
+const localDay = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+export function apprenticeTaskScores(staffId, docs, { now = new Date(), days = 7 } = {}) {
+  const byId = new Map((docs || []).map((d) => [d.id, d]));
+  const dayScore = (key) => {
+    const d = byId.get(`routine_daily_${key}_c_${staffId}`);
+    const done = APPRENTICE_TASKS.filter(([id]) => d?.checks?.[id]?.done).length;
+    return Math.round((done / APPRENTICE_TASKS.length) * 100);
+  };
+  const history = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const d = new Date(now.getTime() - i * 86400000);
+    history.push({ key: localDay(d), dow: d.getDay(), score: dayScore(localDay(d)) });
+  }
+  // Bu hafta: pazartesiden bugüne, pazar hariç.
+  const week = [];
+  const dow = (now.getDay() + 6) % 7; // pazartesi = 0
+  for (let i = dow; i >= 0; i -= 1) {
+    const d = new Date(now.getTime() - i * 86400000);
+    if (d.getDay() !== 0) week.push(dayScore(localDay(d)));
+  }
+  return { today: dayScore(localDay(now)), week: week.length ? Math.round(week.reduce((a, b) => a + b, 0) / week.length) : 0, history };
+}
+
 export function skillSummary(staff, jobs) {
   const list = (staff || []).filter((s) => s.role === "cirak" && !s.archived);
   return list.map((s) => {

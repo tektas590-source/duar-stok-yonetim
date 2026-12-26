@@ -276,9 +276,29 @@ export function createOps(runTx, getActor) {
         const running = (job.tasks || []).map((t) => applyTimer({ tasks: [t] }, 0, "stop", { now }).tasks[0]);
         const next = {
           ...job, status, qc, statusAt: now, statusBy: actor, updatedAt: now,
-          ...(["qc", "ready", "delivered"].includes(status) ? { tasks: running } : {}),
+          ...(["waiting", "parts", "qc", "ready", "delivered"].includes(status) ? { tasks: running } : {}),
           ...(status === "delivered" ? { deliveredAt: now } : {}),
         };
+        tx.set("jobs", id, next);
+        return next;
+      });
+    },
+
+    // Yönetici: bir görevin süresini elle düzelt (açık unutulan sayaç). Kayıtlar tek parçaya indirilir.
+    async setTaskHours(id, index, hours) {
+      const h = Number(hours);
+      if (!Number.isFinite(h) || h < 0 || h > 200) throw new Error("Geçerli bir süre girin (saat).");
+      return runTx(async (tx) => {
+        const job = await tx.get("jobs", id);
+        if (!job || !job.tasks?.[index]) throw new Error("Görev bulunamadı.");
+        const { now, actor } = meta();
+        const t = job.tasks[index];
+        const first = t.segments?.[0];
+        const start = first?.start || now;
+        const end = new Date(new Date(start).getTime() + h * 3600000).toISOString();
+        const staffId = first?.staffId || job.assignee || null;
+        const tasks = job.tasks.map((x, i) => (i === index ? { ...x, segments: h > 0 ? [{ start, end, staffId }] : [], fixedBy: actor, fixedAt: now } : x));
+        const next = { ...job, tasks, updatedAt: now };
         tx.set("jobs", id, next);
         return next;
       });

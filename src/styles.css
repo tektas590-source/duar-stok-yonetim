@@ -1184,3 +1184,15 @@ td.num.stack { text-align: right; } td.num.stack > * { justify-content: flex-end
 .edit-lines input.num { text-align: right; }
 .edit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 12px; font-size: 13px; }
 .edit-foot b { font-size: 15px; }
+
+/* ---------- Çırak genel puan ---------- */
+.score-team { font-size: 13px; color: var(--text-2); } .score-team b { font-size: 18px; color: var(--accent); }
+.score-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.score-card { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer; }
+.score-card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.score-num { flex: none; width: 64px; height: 64px; border-radius: 50%; display: grid; place-content: center; text-align: center; background: radial-gradient(closest-side, var(--surface-2) 78%, transparent 80%), conic-gradient(var(--ok) var(--p), var(--line) 0); }
+.score-num b { font-size: 20px; line-height: 1; } .score-num small { font-size: 10px; color: var(--text-3); }
+.score-info { display: grid; gap: 2px; } .score-info small { color: var(--text-3); font-size: 12px; }
+.score-days { display: flex; align-items: flex-end; gap: 3px; height: 22px; margin-top: 4px; }
+.score-days i { width: 10px; height: var(--h); border-radius: 2px; background: var(--ok); opacity: 0.85; }
+.score-days i.sun { background: var(--line-2); }

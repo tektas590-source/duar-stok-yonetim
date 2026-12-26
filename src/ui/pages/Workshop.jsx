@@ -11,7 +11,7 @@ import { allowUser, db } from "../../firebase.js";
 import { collection, getDocs } from "firebase/firestore";
 import { disablePush, enablePush, isIOS, isStandalone, notify, pushServer, pushState, whatsappLink } from "../../push.js";
 import {
-  APPRENTICE_TASKS, BOARD_COLUMNS, JOB_STATUS, QC_ITEMS, ROLES, SKILL_LEVELS,
+  APPRENTICE_TASKS, apprenticeScores, apprenticeTaskScores, BOARD_COLUMNS, JOB_STATUS, QC_ITEMS, ROLES, SKILL_LEVELS,
   fmtHours, isFloor, jobFrt, jobHours, jobRunning, qcCount, qcDone, quoteConversion, staffStats, taskHours, taskRunning,
 } from "../../core/workshop.js";
 
@@ -44,6 +44,7 @@ export function WorkshopPage({ params: rawParams }) {
   const floor = isFloor(role);
   const tabs = [
     ["pano", "İş panosu", "grid"],
+    ["teslim", "Teslim edilenler", "check"],
     ...(!floor ? [["bugun", "Bugün", "clipboard"]] : []),
     ["personel", floor ? "Performansım" : "Personel", "users"],
     ["cirak", "Çırak gelişimi", "star"],
@@ -58,6 +59,7 @@ export function WorkshopPage({ params: rawParams }) {
       </nav>
       <div className="stage" key={tab}>
         {tab === "pano" ? <Board openId={params?.jobId} newFrom={params?.fromPlan} /> : null}
+        {tab === "teslim" ? <Delivered /> : null}
         {tab === "bugun" ? <Today /> : null}
         {tab === "personel" ? <StaffTab /> : null}
         {tab === "cirak" ? <ApprenticeTab /> : null}
@@ -110,7 +112,7 @@ function Board({ openId, newFrom }) {
       ) : <section className="panel pad"><Empty icon="car" title={mine ? "Sana atanmış araç yok" : "Atölyede araç yok"} text={floor ? "Danışman sana araç atadığında burada görünür." : "Ön tespitteki bir aracı \"Atölyeye al\" ile ya da \"Araç al\" ile ekleyin."} action={!floor ? <Button variant="primary" icon="plus" onClick={() => setEditing({})}>Araç al</Button> : null} /></section>}
       {!floor && delivered.length ? (
         <section className="panel pad">
-          <div className="panel-head"><h3>Son teslim edilenler</h3></div>
+          <div className="panel-head"><h3>Son teslim edilenler</h3><span className="muted">Tümü "Teslim edilenler" sekmesinde</span></div>
           <ul className="mini-list">{delivered.map((j) => <li key={j.id}><button type="button" className="link-btn" onClick={() => setOpen(j.id)}><b>{j.plate}</b> {j.vehicle} · {name(j.assignee)} · {fmtHours(jobHours(j))} / FRT {fmtHours(jobFrt(j))}</button><small>{shortTime(j.deliveredAt)}</small></li>)}</ul>
         </section>
       ) : null}
@@ -125,6 +127,7 @@ function JobCard({ job, name, onOpen }) {
   const frt = jobFrt(job);
   const over = frt > 0 && h > frt * 1.15;
   const running = jobRunning(job);
+  const longRun = (job.tasks || []).some((t) => taskRunning(t) && Date.now() - new Date(t.segments.at(-1).start).getTime() > 8 * 3600000);
   const doneTasks = (job.tasks || []).filter((t) => t.done).length;
   const late = job.promised && job.promised < new Date().toISOString().slice(0, 16) && !["ready", "delivered"].includes(job.status);
   return (
@@ -139,6 +142,7 @@ function JobCard({ job, name, onOpen }) {
       {(job.tasks || []).length ? <div className="job-progress"><i style={{ width: `${(doneTasks / job.tasks.length) * 100}%` }} /></div> : null}
       {job.status === "qc" ? <small className="muted">Kontrol {qcCount(job)}/{QC_ITEMS.length}</small> : null}
       {late ? <small className="bad">Söz verilen saat geçti</small> : null}
+      {longRun ? <small className="bad">Sayaç 8 saatten uzun süredir açık; durdurmayı unutmayın</small> : null}
     </button>
   );
 }
@@ -213,7 +217,13 @@ function JobForm({ initial, onClose, onSaved }) {
 
 // ------------------------------------------------------------------ İş kartı detayı (telefon)
 function JobDetail({ job, onClose, onEdit }) {
-  const { data, store, run, role, toast } = useApp();
+  const { data, store, run, role, toast, isOwner } = useApp();
+  const fixHours = (i, t) => {
+    const cur = String(Math.round(taskHours(t) * 100) / 100).replace(".", ",");
+    const v = window.prompt(`"${t.name}" için gerçek çalışılan süre kaç saat? (ör. 1,5)`, cur);
+    if (v === null) return;
+    run(() => store.setTaskHours(job.id, i, Number(String(v).replace(",", "."))), "Süre düzeltildi.");
+  };
   const { me, name } = useStaff();
   useTick(15000);
   const [note, setNote] = useState("");
@@ -245,9 +255,9 @@ function JobDetail({ job, onClose, onEdit }) {
           const th = taskHours(t);
           return (
             <li key={t.key || i} className={`${t.done ? "done" : ""} ${run1 ? "running" : ""}`}>
-              <div className="task-info"><strong>{t.name}</strong><small>{fmtHours(th)}{t.frt ? ` / FRT ${fmtHours(t.frt)}` : ""}{run1 ? ` · ${name(t.segments.at(-1).staffId)} çalışıyor` : ""}{t.done ? ` · bitti ${shortTime(t.doneAt)}` : ""}</small></div>
+              <div className="task-info"><strong>{t.name}</strong><small>{fmtHours(th)}{t.frt ? ` / FRT ${fmtHours(t.frt)}` : ""}{run1 ? ` · ${name(t.segments.at(-1).staffId)} çalışıyor` : ""}{t.done ? ` · bitti ${shortTime(t.doneAt)}` : ""}{t.fixedAt ? " · süre düzeltildi" : ""}</small>{isOwner && !run1 ? <button type="button" className="link-btn" onClick={() => fixHours(i, t)}>Süreyi düzelt</button> : null}</div>
               <div className="task-btns">
-                {t.done ? <button type="button" className="tbtn" onClick={() => timer(i, "undone")}>Geri al</button> : <>
+                {job.status === "delivered" ? null : t.done ? <button type="button" className="tbtn" onClick={() => timer(i, "undone")}>Geri al</button> : <>
                   {run1 ? <button type="button" className="tbtn pause" onClick={() => timer(i, "stop")}>Durdur</button> : <button type="button" className="tbtn start" onClick={() => timer(i, "start")}>Başla</button>}
                   <button type="button" className="tbtn done" onClick={() => timer(i, "done")}><Icon name="check" size={14} />Bitti</button>
                 </>}
@@ -425,8 +435,43 @@ function ApprenticeTab() {
   const [noteEdit, setNoteEdit] = useState(null);
   const ql = q.trim().toLocaleLowerCase("tr");
   const shownNotes = notes.filter((n) => !ql || `${n.title} ${n.body} ${n.tag}`.toLocaleLowerCase("tr").includes(ql));
+  const [scoreBy, setScoreBy] = useState("hafta");
+  const base = apprenticeScores(me?.role === "cirak" ? ciraks.filter((c) => c.id === me.id) : ciraks, policy.laborJobs.map((j) => j.name));
+  // Genel puan = (yetkinlik puanı + görev puanı) / 2; görev puanı seçilen döneme göre (bugün / bu hafta).
+  const scored = base.rows.map((r) => {
+    const t = apprenticeTaskScores(r.id, data.mgmt);
+    const task = scoreBy === "gun" ? t.today : t.week;
+    return { ...r, task, t, overall: Math.round((r.score + task) / 2) };
+  }).sort((a, b) => b.overall - a.overall);
+  const scores = { rows: scored, team: scored.length ? Math.round(scored.reduce((x, r) => x + r.overall, 0) / scored.length) : null };
   return (
     <>
+      {scores.rows.length ? (
+        <section className="panel pad">
+          <div className="panel-head">
+            <h3>Genel puan</h3>
+            <div className="joined-btns">
+              {scores.rows.length > 1 ? <span className="score-team">Çırak ortalaması <b>{scores.team}</b>/100</span> : null}
+              <button type="button" className={`toggle ${scoreBy === "gun" ? "on" : ""}`} onClick={() => setScoreBy("gun")}>Bugün</button>
+              <button type="button" className={`toggle ${scoreBy === "hafta" ? "on" : ""}`} onClick={() => setScoreBy("hafta")}>Bu hafta</button>
+            </div>
+          </div>
+          <div className="score-grid">
+            {scores.rows.map((r) => (
+              <button key={r.id} type="button" className={`score-card ${r.id === sel ? "on" : ""}`} onClick={() => setSel(r.id)}>
+                <span className="score-num" style={{ "--p": `${r.overall}%` }}><b>{r.overall}</b><small>/100</small></span>
+                <span className="score-info">
+                  <strong>{r.name}</strong>
+                  <small>Yetkinlik <b>{r.score}</b> · Görev ({scoreBy === "gun" ? "bugün" : "bu hafta"}) <b>{r.task}</b></small>
+                  <small>{r.solo} işi tek başına yapıyor · {r.rated}/{r.jobs} iş değerlendirildi</small>
+                  <span className="score-days" title="Son 7 günün görev puanı">{r.t.history.map((h) => <i key={h.key} title={`${h.key}: ${h.score}`} className={h.dow === 0 ? "sun" : ""} style={{ "--h": `${Math.max(6, h.score)}%` }} />)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="muted kpi-note">Genel puan = (yetkinlik + görev) ÷ 2. <b>Yetkinlik</b>: matristeki işlerin seviye ortalaması (0–3) 100'lük; değerlendirilmemiş iş 0. <b>Görev</b>: günlük görev listesinden yapılanların oranı; "Bu hafta" pazartesiden bugüne (pazar hariç) günlerin ortalaması. Küçük çubuklar son 7 günün görev puanı.</p>
+        </section>
+      ) : null}
       {ciraks.length ? (
         <section className="panel pad">
           <div className="panel-head">
@@ -549,5 +594,73 @@ function PushAdmin({ staff }) {
         {staff.filter((p) => p.role !== "yonetici").map((p) => <li key={p.id}><span><b>{p.name}</b> {ROLES[p.role]?.label}{!p.email ? " · e-posta yok" : ""}{!p.phone ? " · telefon yok (WhatsApp için gerekli)" : ""}</span><small className={byEmail.get(p.email) ? "ok" : "warn"}>{p.email ? (byEmail.get(p.email) ? `${byEmail.get(p.email)} telefonda açık` : "bildirim açılmamış") : "—"}</small></li>)}
       </ul>
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ Teslim edilenler
+function Delivered() {
+  const { data, role } = useApp();
+  const { me, name, staff } = useStaff();
+  const floor = isFloor(role);
+  const [period, setPeriod] = useState("7");
+  const [who, setWho] = useState(floor && me ? me.id : "all");
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null);
+  const from = period === "all" ? "" : new Date(Date.now() - (Number(period) - 1) * DAY).toISOString().slice(0, 10);
+  const ql = q.trim().toLocaleLowerCase("tr").replace(/\s+/g, "");
+  const list = (data.jobs || [])
+    .filter((j) => j.status === "delivered")
+    .filter((j) => !from || String(j.deliveredAt || j.statusAt || "").slice(0, 10) >= from)
+    .filter((j) => who === "all" || j.assignee === who || j.helper === who)
+    .filter((j) => !ql || `${j.plate}${j.vehicle}${j.customer}${j.complaint}`.toLocaleLowerCase("tr").replace(/\s+/g, "").includes(ql))
+    .sort((a, b) => String(b.deliveredAt || b.statusAt).localeCompare(String(a.deliveredAt || a.statusAt)));
+  const ready = (data.jobs || []).filter((j) => j.status === "ready" && (who === "all" || j.assignee === who || j.helper === who));
+  const totH = list.reduce((s, j) => s + jobHours(j), 0);
+  const totF = list.reduce((s, j) => s + jobFrt(j), 0);
+  const openJob = (data.jobs || []).find((j) => j.id === open);
+  return (
+    <>
+      <div className="stats-row">
+        <Stat label="Teslim edilen araç" value={list.length} sub={period === "all" ? "tümü" : period === "1" ? "bugün" : `son ${period} gün`} style={{ "--i": 0 }} />
+        <Stat label="Teslime hazır bekleyen" value={ready.length} sub={ready.slice(0, 3).map((j) => j.plate).join(", ") || "yok"} tone={ready.length ? "ok" : ""} style={{ "--i": 1 }} />
+        <Stat label="Toplam çalışılan" value={fmtHours(totH)} sub={`standart ${fmtHours(totF)}`} style={{ "--i": 2 }} />
+        <Stat label="İlk seferde kalite kontrol" value={list.length ? `${list.filter((j) => j.qc?.firstPass).length}/${list.length}` : "—"} style={{ "--i": 3 }} />
+      </div>
+      <section className="panel table-panel">
+        <div className="panel-head pad-x abc-filter">
+          <div className="chips">{[["1", "Bugün"], ["7", "7 gün"], ["30", "30 gün"], ["all", "Tümü"]].map(([id, l]) => <button key={id} type="button" className={`chip ${period === id ? "on" : ""}`} onClick={() => setPeriod(id)}>{l}</button>)}</div>
+          <div className="joined-btns">
+            <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Personel"><option value="all">Tüm ustalar</option>{staff.filter((p) => p.role === "usta" || p.role === "cirak").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Plaka, araç, müşteri ara" aria-label="Ara" />
+          </div>
+        </div>
+        {list.length ? (
+          <div className="table-scroll">
+            <table className="table compact">
+              <thead><tr><th>TESLİM</th><th>ARAÇ</th><th>USTA</th><th>YAPILAN İŞ</th><th className="num">ÇALIŞILAN</th><th className="num">STANDART</th><th>KK</th></tr></thead>
+              <tbody>
+                {list.map((j) => {
+                  const h = jobHours(j);
+                  const f = jobFrt(j);
+                  return (
+                    <tr key={j.id} className="clickable" onClick={() => setOpen(j.id)}>
+                      <td>{shortTime(j.deliveredAt || j.statusAt)}</td>
+                      <td><span className="leak-doc"><strong className="mono">{j.plate}</strong><small>{j.vehicle}{!floor && j.customer ? ` · ${j.customer}` : ""}</small></span></td>
+                      <td>{name(j.assignee)}{j.helper ? <small className="muted"> + {name(j.helper)}</small> : null}</td>
+                      <td><small>{(j.tasks || []).map((t) => t.name).join(", ") || j.complaint || "—"}</small></td>
+                      <td className={`num ${f && h > f * 3 ? "bad" : ""}`}>{fmtHours(h)}</td>
+                      <td className="num">{f ? fmtHours(f) : "—"}</td>
+                      <td>{j.qc?.firstPass ? <span className="pill is-ok">ilk seferde</span> : j.qc?.reopened ? <span className="pill is-warn">{j.qc.reopened} kez geri</span> : <span className="pill">tamam</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : <Empty icon="check" title="Bu dönemde teslim edilen araç yok" text={period !== "all" ? "Dönemi \"Tümü\" yapıp tekrar bakın." : "Teslime hazır araçlar danışman \"Teslim edildi\" dediğinde burada listelenir."} />}
+        {list.some((j) => jobFrt(j) && jobHours(j) > jobFrt(j) * 3) ? <p className="muted kpi-note pad-x">Kırmızı süreler standart sürenin 3 katından fazla: büyük ihtimalle sayaç açık unutulmuş. Araca tıklayıp "Süreyi düzelt" ile gerçek süreyi yazabilirsin (yalnız yönetici).</p> : null}
+      </section>
+      {openJob ? <JobDetail job={openJob} onClose={() => setOpen(null)} onEdit={() => setOpen(null)} /> : null}
+    </>
   );
 }
