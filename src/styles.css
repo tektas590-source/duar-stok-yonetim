@@ -1176,3 +1176,11 @@ td.num.stack { text-align: right; } td.num.stack > * { justify-content: flex-end
 .wa-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .wa-btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 99px; background: #25d366; color: #052e16; font-weight: 800; font-size: 13px; text-decoration: none; }
 @media (max-width: 700px) { .push-panel { flex-direction: column; align-items: stretch; text-align: left; } }
+
+/* ---------- Alış faturası düzenleme ---------- */
+.inv-edits { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12px; }
+.edit-lines input { width: 100%; min-width: 70px; height: 36px; padding: 0 8px; }
+.edit-lines td:nth-child(2) input { min-width: 180px; }
+.edit-lines input.num { text-align: right; }
+.edit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 12px; font-size: 13px; }
+.edit-foot b { font-size: 15px; }

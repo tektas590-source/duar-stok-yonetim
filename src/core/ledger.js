@@ -258,6 +258,76 @@ export function planReverse(doc, itemsById, { actor, now, makeId, date }) {
   return { doc: { ...doc, cancelled: true, cancelledAt: now, cancelledBy: actor }, items: [...items.values()], movements };
 }
 
+// Alış faturasını düzenleme.
+// Yalnız başlık (fatura no, tarih, tedarikçi, not) değiştiyse stoğa dokunulmaz.
+// Kalemler değiştiyse: eski kalemler stoktan geri alınır (ortalama maliyet de geri
+// hesaplanır), yeni kalemler alış olarak işlenir. Belge aynı kimlikle kalır ve
+// "düzeltme" geçmişi tutulur; Hareketler'de iki satır olarak iz bırakır.
+const lineKey = (l) => [String(l.sku || "").trim().toUpperCase(), cleanQty(l.qty), round(Number(l.unitPrice ?? 0), 4), Math.max(0, Number(l.discountPct) || 0), round(Number(l.net ?? 0), 2)].join("|");
+export function samePurchaseLines(a, b) {
+  const x = (a || []).filter((l) => cleanQty(l.qty) > 0).map(lineKey).sort();
+  const y = (b || []).filter((l) => cleanQty(l.qty) > 0).map(lineKey).sort();
+  return x.length === y.length && x.every((k, i) => k === y[i]);
+}
+
+export function planPurchaseEdit(doc, input, itemsById, { actor, now, makeId }) {
+  if (!doc || doc.kind !== "purchase") throw new Error("Alış faturası bulunamadı.");
+  if (doc.cancelled) throw new Error("İptal edilmiş fatura düzenlenemez.");
+  const no = String(input.no ?? doc.no).trim();
+  const supplier = String(input.supplier ?? doc.supplier).trim();
+  const date = input.date || doc.date;
+  if (!no) throw new Error("Fatura numarası gerekli.");
+  if (!supplier) throw new Error("Tedarikçi gerekli.");
+  if (!date) throw new Error("Fatura tarihi gerekli.");
+  const lines = input.lines || doc.lines;
+  const before = { no: doc.no, supplier: doc.supplier, date: doc.date, gross: doc.totals?.gross ?? null, lines: (doc.lines || []).length };
+  const history = [...(doc.edits || []), { at: now, by: actor, before }].slice(-20);
+  const header = { no, supplier, date, note: input.note !== undefined ? String(input.note).trim() : doc.note || "" };
+
+  if (samePurchaseLines(doc.lines, lines)) {
+    return { doc: { ...doc, ...header, edits: history, editedAt: now, editedBy: actor }, items: [], movements: [], linesChanged: false };
+  }
+
+  // 1) Eski kalemleri geri al.
+  const items = new Map();
+  const movements = [];
+  const ref = { type: "purchase", id: doc.id, no };
+  (doc.lines || []).forEach((line) => {
+    const current = items.get(line.itemId) || itemsById[line.itemId];
+    if (!current) return;
+    const item = { ...current };
+    const q = cleanQty(line.qty);
+    const stockBefore = cleanQty(item.stock);
+    const stockAfter = cleanQty(stockBefore - q);
+    if (stockAfter < 0) throw new Error(`${item.sku}: bu faturadaki ${q} adedin bir kısmı satılmış (stokta ${stockBefore} var). Miktarı satılandan aza düşüremezsiniz.`);
+    const unitCost = q > 0 ? Number(line.net) / q : 0;
+    const restored = stockAfter > 0 ? (stockBefore * Number(item.cost || 0) - q * unitCost) / stockAfter : Number(item.cost || 0);
+    item.cost = Number.isFinite(restored) && restored > 0 ? round(restored, 4) : Number(item.cost || 0);
+    item.stock = stockAfter;
+    item.updatedAt = now;
+    items.set(item.id, item);
+    movements.push({ id: makeId(), ...baseMovement({ item, qty: -q, type: MOVE.REVERSAL, ref, actor, now, date, note: `${doc.no} düzeltme: eski kalem` }), stockBefore, stockAfter });
+  });
+
+  // 2) Yeni kalemleri işle (geri alınmış stok üzerinden).
+  const merged = { ...itemsById };
+  items.forEach((v, k) => { merged[k] = v; });
+  const plan = planPurchase({ id: doc.id, no, supplier, date, source: doc.source, edmsGross: doc.edmsGross ?? null, lines }, merged, { actor, now, makeId });
+  plan.movements.forEach((m) => { m.note = `${no} düzeltme: yeni kalem`; });
+  plan.items.forEach((it) => items.set(it.id, it));
+  const next = {
+    ...plan.invoiceDoc,
+    ...header,
+    source: doc.source || plan.invoiceDoc.source,
+    actor: doc.actor || actor,
+    createdAt: doc.createdAt || now,
+    edits: history,
+    editedAt: now,
+    editedBy: actor,
+  };
+  return { doc: next, items: [...items.values()], movements: [...movements, ...plan.movements], linesChanged: true };
+}
+
 // İşçilik / hizmet ve stok kartı olmayan parça satırları: stoğa dokunmaz,
 // ciroya girer. kind: "labor" (işçilik, kârın tamamı) | "part" (kartsız parça,
 // maliyeti bilinmediği için kâra katılmaz).

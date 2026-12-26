@@ -2,7 +2,7 @@
 // fn'e { get(col, id), set(col, id, data) } verir; tüm okumalar yazmalardan
 // önce yapılır (Firestore kuralı). Firestore ve bellek deposu bunu sağlar.
 
-import { planAddServices, planAdjust, planCount, planIssue, planPurchase, planReverse, planSettleShortages, newItem } from "../core/ledger.js";
+import { planAddServices, planAdjust, planCount, planIssue, planPurchase, planReverse, planSettleShortages, newItem, planPurchaseEdit } from "../core/ledger.js";
 import { docIdFromNumber, itemIdFromSku, todayKey } from "../core/format.js";
 import { toIssueInput, toPurchaseInput } from "../core/edms.js";
 import { applyTimer, qcDone, QC_ITEMS } from "../core/workshop.js";
@@ -435,6 +435,25 @@ export function createOps(runTx, getActor) {
         writeResult(tx, plan);
         tx.set("counts", countNo, { id: countNo, date: todayKey(), actor: m.actor, createdAt: m.now, lines: plan.movements.map((x) => ({ itemId: x.itemId, sku: x.sku, name: x.name, before: x.stockBefore, after: x.stockAfter, diff: x.qty })) });
         return plan;
+      });
+    },
+
+    // Alış faturasını düzenle (no, tarih, tedarikçi, not ve/veya kalemler).
+    async editPurchase(docId, input) {
+      return runTx(async (tx) => {
+        const doc = await tx.get("invoices", docId);
+        if (!doc) throw new Error("Fatura bulunamadı.");
+        const newNo = String(input.no ?? doc.no).trim();
+        if (newNo && newNo !== doc.no) {
+          const clash = await tx.get("invoices", docIdFromNumber("p", newNo));
+          if (clash && clash.id !== docId && !clash.cancelled) throw new Error(`${newNo} numaralı fatura zaten kayıtlı.`);
+        }
+        const ids = [...(doc.lines || []).map((l) => l.itemId), ...(input.lines || []).filter((l) => Number(l.qty) > 0).map((l) => itemIdFromSku(l.sku))];
+        const items = await readItems(tx, ids);
+        const plan = planPurchaseEdit(doc, input, items, meta());
+        writeResult(tx, plan);
+        tx.set("invoices", docId, plan.doc);
+        return plan.doc;
       });
     },
 
