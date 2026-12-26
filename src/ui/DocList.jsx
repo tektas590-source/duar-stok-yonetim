@@ -112,7 +112,7 @@ function EditPurchase({ doc, onClose }) {
   }));
   const clean = lines.filter((l) => l.sku.trim() && num(l.qty) > 0);
   const net = round(clean.reduce((s, l) => s + num(l.net), 0), 2);
-  const vat = round(net * 0.2, 2);
+  const vat = round(clean.reduce((s, l) => s + round(num(l.net) * 0.2, 2), 0), 2);
   const changedLines = JSON.stringify(clean.map((l) => [l.sku.trim().toUpperCase(), num(l.qty), round(num(l.unitPrice), 4), num(l.discountPct), round(num(l.net), 2)]).sort()) !== JSON.stringify(doc.lines.map((l) => [l.sku.toUpperCase(), l.qty, round(l.unitPrice, 4), l.discountPct || 0, round(l.net, 2)]).sort());
   const save = async () => {
     const ok = await run(() => store.editPurchase(doc.id, {
