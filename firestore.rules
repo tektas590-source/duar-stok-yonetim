@@ -16,6 +16,9 @@ service cloud.firestore {
     function member() {
       return owner() || (signedIn() && exists(/databases/$(database)/documents/allowedUsers/$(request.auth.token.email)));
     }
+    function floor() {
+      return !owner() && get(/databases/$(database)/documents/allowedUsers/$(request.auth.token.email)).data.get('role', '') in ['usta', 'cirak'];
+    }
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
@@ -58,7 +61,11 @@ service cloud.firestore {
       allow create: if owner() || (member() && request.resource.data.kind != 'staff');
       allow update: if owner() || (member() && (resource.data.kind != 'staff' || !changed().hasAny(['name', 'role', 'email', 'phone', 'archived', 'kind'])));
     }
-    match /jobs/{id} { allow read, create, update: if member(); }
+    // Müşteri onayı ve imza kayıtlarını usta/çırak değiştiremez; sayaç, durum ve kontrol formu serbest.
+    match /jobs/{id} {
+      allow read, create: if member();
+      allow update: if member() && (!floor() || !changed().hasAny(['gate', 'approvals', 'planApproval', 'sign', 'signLimit', 'refusalSign']));
+    }
     // Telefon bildirim kayıtları: herkes yalnız kendi telefonunu ekler/siler.
     match /pushTokens/{id} {
       allow read: if owner() || (member() && resource.data.email == request.auth.token.email);

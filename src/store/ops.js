@@ -6,6 +6,7 @@ import { planAddServices, planAdjust, planCount, planIssue, planPurchase, planRe
 import { docIdFromNumber, itemIdFromSku, todayKey } from "../core/format.js";
 import { toIssueInput, toPurchaseInput } from "../core/edms.js";
 import { applyTimer, qcDone, QC_ITEMS } from "../core/workshop.js";
+import { allRefused, answerApproval, APPROVAL_DEFAULTS, buildApproval, isCleared, lockReason, needsRefusalSign, needsSign, approvedTotal, pendingApproval, refusedSafety, taskBlock, voidApproval } from "../core/approval.js";
 
 const makeId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
@@ -37,6 +38,16 @@ function writeResult(tx, { items = [], movements = [] }) {
 
 export function createOps(runTx, getActor) {
   const meta = () => ({ actor: getActor(), now: new Date().toISOString(), makeId });
+  const stopTasks = (tasks, now, which = () => true) => (tasks || []).map((t) => (which(t) ? applyTimer({ tasks: [t] }, 0, "stop", { now }).tasks[0] : t));
+  const editJob = (id, fn) => runTx(async (tx) => {
+    const job = await tx.get("jobs", id);
+    if (!job) throw new Error("İş bulunamadı.");
+    if (job.status === "delivered") throw new Error("Teslim edilmiş iş değiştirilemez.");
+    const m = meta();
+    const next = { ...(await fn(job, m, tx)), updatedAt: m.now, updatedBy: m.actor };
+    tx.set("jobs", id, next);
+    return next;
+  });
 
   return {
     async saveItem(input, { isNew }) {
@@ -228,13 +239,18 @@ export function createOps(runTx, getActor) {
         const existing = input.id ? await tx.get("jobs", id) : null;
         const clean = (v) => String(v ?? "").trim();
         const oldTasks = existing?.tasks || [];
+        // Onaydan sonra eklenen veya adı değişen iş yeniden onay ister (yalnız kilitli iş kartlarında).
+        const recheck = Boolean(existing?.gate) && isCleared(existing);
+        const plan = !existing && input.gate && input.planId ? await tx.get("plans", input.planId) : null;
         const tasks = (input.tasks || []).filter((t) => clean(t.name)).map((t) => {
           const prev = oldTasks.find((o) => o.key && o.key === t.key);
-          return { key: t.key || Math.random().toString(36).slice(2, 9), name: clean(t.name), frt: Math.max(0, Number(t.frt) || 0), segments: prev?.segments || t.segments || [], done: prev?.done ?? Boolean(t.done), doneAt: prev?.doneAt || t.doneAt || null };
+          return { key: t.key || Math.random().toString(36).slice(2, 9), name: clean(t.name), frt: Math.max(0, Number(t.frt) || 0), segments: prev?.segments || t.segments || [], done: prev?.done ?? Boolean(t.done), doneAt: prev?.doneAt || t.doneAt || null,
+            ...(t.diag ? { diag: true } : {}), ...(prev?.refused ? { refused: true } : {}),
+            ...(!t.diag && (prev?.needsApproval || (recheck && !prev?.done && (!prev || prev.name !== clean(t.name)))) ? { needsApproval: true } : {}) };
         });
         if (!clean(input.plate)) throw new Error("Plakayı girin.");
         const next = {
-          ...(existing || { createdAt: now, createdBy: actor, status: "waiting", qc: { checks: {} }, notes: [] }),
+          ...(existing || { createdAt: now, createdBy: actor, status: "waiting", qc: { checks: {} }, notes: [], ...(input.gate ? { gate: true, approvals: [], ...(plan?.approval ? { planApproval: plan.approval } : {}) } : {}) }),
           id, no: existing?.no || clean(input.no) || id,
           plate: clean(input.plate).replace(/\s+/g, " ").toLocaleUpperCase("tr"), customer: clean(input.customer), phone: clean(input.phone), vehicle: clean(input.vehicle),
           complaint: clean(input.complaint), assignee: clean(input.assignee) || null, helper: clean(input.helper) || null,
@@ -242,9 +258,38 @@ export function createOps(runTx, getActor) {
           comeback: input.comeback && clean(input.comeback.reason) ? { reason: clean(input.comeback.reason), blame: clean(input.comeback.blame) || null, of: clean(input.comeback.of) || null } : null,
           updatedAt: now, updatedBy: actor,
         };
+        // Kilitlenen kartta çalışan sayaç açık kalmasın.
+        if (existing && lockReason(next) && !lockReason(existing)) next.tasks = stopTasks(next.tasks, now, (t) => !t.diag);
         tx.set("jobs", id, next);
         return next;
       });
+    },
+
+    // Müşteri onayı: danışman ister, cevabı işlem işlem kaydeder. Kayıt silinmez, geçersiz sayılır.
+    async sendJobApproval(id, input) {
+      return editJob(id, (job, m) => ({ ...job, gate: true, approvals: [...(job.approvals || []), buildApproval(job, input, m)], tasks: stopTasks(job.tasks, m.now), status: "waiting", statusAt: m.now, statusBy: m.actor }));
+    },
+    async answerJobApproval(id, approvalId, input) {
+      return editJob(id, async (job, m, tx) => {
+        const conf = { ...APPROVAL_DEFAULTS, ...((await tx.get("settings", "approval")) || {}) };
+        return answerApproval(job, approvalId, input, { ...m, limit: conf.limit });
+      });
+    },
+    async voidJobApproval(id, approvalId, reason) {
+      return editJob(id, (job, m) => { const n = voidApproval(job, approvalId, reason, m); return lockReason(n) ? { ...n, tasks: stopTasks(n.tasks, m.now, (t) => !t.diag), status: "waiting" } : n; });
+    },
+    // Islak imza: "sign" sınırı aşan tutar için, "refusal" yapılmayan güvenlik işi için.
+    async signJob(id, kind) {
+      return editJob(id, (job, m) => {
+        if (kind === "sign") { if (!needsSign(job)) throw new Error("Şu an imza gerekmiyor."); return { ...job, sign: { total: approvedTotal(job), at: m.now, by: m.actor } }; }
+        if (!needsRefusalSign(job)) throw new Error("İmza gerektiren reddedilmiş güvenlik işi yok.");
+        return { ...job, refusalSign: { count: refusedSafety(job).length, at: m.now, by: m.actor } };
+      });
+    },
+    async saveApprovalSettings(input) {
+      const limit = Number(input.limit); const year = Number(input.year); const waitHours = Number(input.waitHours);
+      if (!(limit > 0) || !(year >= 2026 && year < 2100) || !(waitHours > 0 && waitHours <= 72)) throw new Error("Değerleri kontrol edin.");
+      return runTx(async (tx) => { const { now, actor } = meta(); const next = { id: "approval", limit, year, waitHours, updatedAt: now, updatedBy: actor }; tx.set("settings", "approval", next); return next; });
     },
 
     // Sayaç: action "start" | "stop" | "done" | "undone". Aynı kişinin başka açık sayacı varsa önce durdurulur.
@@ -252,6 +297,8 @@ export function createOps(runTx, getActor) {
       return runTx(async (tx) => {
         const job = await tx.get("jobs", id);
         if (!job || !job.tasks?.[index]) throw new Error("Görev bulunamadı.");
+        const block = ["start", "done"].includes(action) ? taskBlock(job, job.tasks[index]) : null;
+        if (block) throw new Error(`Araca dokunmayın: ${block}.`);
         const others = [];
         for (const o of otherOpen) { if (o.id !== id) { const d = await tx.get("jobs", o.id); if (d) others.push([d, o.index]); } }
         const { now, actor } = meta();
@@ -268,6 +315,15 @@ export function createOps(runTx, getActor) {
       return runTx(async (tx) => {
         const job = await tx.get("jobs", id);
         if (!job) throw new Error("İş bulunamadı.");
+        if (job.gate) {
+          const lock = lockReason(job);
+          if (lock && ["working", "parts", "qc", "ready"].includes(status)) throw new Error(`Araca dokunmayın: ${lock}.`);
+          if (status === "delivered") {
+            if (pendingApproval(job)) throw new Error("Cevap bekleyen onay varken araç teslim edilemez.");
+            if (job.status !== "ready" && !allRefused(job)) throw new Error("Kalite kontrol tamamlanmadan araç teslim edilemez.");
+            if (needsRefusalSign(job)) throw new Error("Müşterinin istemediği güvenlik işi için ıslak imza alınmalı.");
+          }
+        }
         if (status === "ready" && !qcDone(job)) throw new Error("Kalite kontrol formu tamamlanmadan araç teslime hazır yapılamaz.");
         const { now, actor } = meta();
         const qc = { ...(job.qc || { checks: {} }) };

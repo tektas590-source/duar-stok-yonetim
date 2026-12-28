@@ -14,8 +14,20 @@ const PARTS = [
   ["1606402880", "Buji seti", "Ateşleme", "Peugeot", 520, 790, 4, "A-3"],
 ];
 
+// Atölye örnekleri: onay bekleyen, onaylı ve henüz onay istenmemiş araç.
+async function seedWorkshop(store) {
+  const job = (n, vehicle, complaint, tasks) => store.saveJob({ no: `İK-000${n}`, plate: `55 ABC 00${n}`, customer: `Örnek Müşteri ${n}`, vehicle, complaint, assignee: "s_usta", gate: true, tasks });
+  const answer = (j) => { const a = j.approvals.at(-1); return store.answerJobApproval(j.id, a.id, { decisions: Object.fromEntries(a.items.map((x) => [x.id, true])), via: "whatsapp", by: j.customer, text: "Onaylıyorum" }); };
+  const a = await job(1, "Peugeot 3008 1.5 BlueHDi", "Fren yapınca önden ses geliyor", [{ key: "a0", name: "Teşhis", frt: 0.5, diag: true }, { key: "a1", name: "Ön fren diski ve balata", frt: 1 }, { key: "a2", name: "Polen filtresi", frt: 0.3 }]);
+  await store.sendJobApproval(a.id, { items: [{ name: "Ön fren diski ve balata", taskKey: "a1", parts: 5200, labor: 2750, safety: true }, { name: "Polen filtresi", taskKey: "a2", parts: 650, labor: 825 }] });
+  const b = await job(2, "Peugeot 208 1.2 PureTech", "Periyodik bakım", [{ key: "b1", name: "Periyodik bakım", frt: 0.5 }]);
+  await answer(await store.sendJobApproval(b.id, { items: [{ name: "Periyodik bakım", taskKey: "b1", parts: 3900, labor: 1375 }] }));
+  await job(3, "Citroën C4 1.5 BlueHDi", "Soğukken motordan tıkırtı geliyor", [{ key: "c0", name: "Teşhis", frt: 1, diag: true }, { key: "c1", name: "Eksantrik zincir kiti", frt: 5 }]);
+}
+
 export function createDemoStore() {
-  const store = createMemoryStore({}, "demo@duar.local");
+  const old = new Date(Date.now() - 3 * 3600000).toISOString();
+  const store = createMemoryStore({ mgmt: [{ id: "s_usta", kind: "staff", name: "Usta 1", role: "usta", email: "demo@duar.local", phone: "", createdAt: old }] }, "demo@duar.local");
   (async () => {
     const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
     await store.purchase({ no: "DM22026000006001", supplier: "DEMPAR OTOMOTİV", date: day(40), source: "eDMS", lines: PARTS.map(([sku, name, , , cost], i) => ({ sku, name, qty: [8, 6, 12, 40, 4, 6, 9, 3, 4, 6][i], unitPrice: cost })) });
@@ -31,6 +43,7 @@ export function createDemoStore() {
     }
     await store.purchase({ no: "DM22026000006913", supplier: "DEMPAR OTOMOTİV", date: day(16), source: "eDMS", lines: [{ sku: "GDY 301030", name: "Motor yağı 0W-30", qty: 20, unitPrice: 310 }, { sku: "1609414480", qty: 6, unitPrice: 195, discountPct: 5 }] });
     await store.purchase({ no: "BSG-2026-1181", supplier: "BOSCH YETKİLİ", date: day(5), lines: [{ sku: "0986494551", name: "Fren diski arka", qty: 4, unitPrice: 990 }] });
+    await seedWorkshop(store);
   })();
   return store;
 }

@@ -23,7 +23,7 @@ window.addEventListener("unhandledrejection", (event) => {
   if (/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(String(event.reason?.message || event.reason))) reloadForNewVersion();
 });
 
-const demo = new URLSearchParams(window.location.search).has("demo") || !firebaseConfigured && window.location.hostname === "localhost";
+const demo = Boolean(import.meta.env.VITE_DEMO) || new URLSearchParams(window.location.search).has("demo") || !firebaseConfigured && window.location.hostname === "localhost";
 const createStore = demo ? () => createDemoStore() : (user) => createFirestoreStore(() => user?.email || "bilinmiyor");
 
 createRoot(document.getElementById("root")).render(<App createStore={createStore} demo={demo} />);

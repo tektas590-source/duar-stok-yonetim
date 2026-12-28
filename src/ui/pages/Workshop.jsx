@@ -14,6 +14,8 @@ import {
   APPRENTICE_TASKS, apprenticeScores, apprenticeTaskScores, BOARD_COLUMNS, JOB_STATUS, QC_ITEMS, ROLES, SKILL_LEVELS,
   fmtHours, isFloor, jobFrt, jobHours, jobRunning, qcCount, qcDone, quoteConversion, staffStats, taskHours, taskRunning,
 } from "../../core/workshop.js";
+import { allRefused, approvalSettings, DIAG_RE, lockReason, needsSign, pendingApproval, taskBlock, waitingHours } from "../../core/approval.js";
+import { JobApproval } from "./JobApproval.jsx";
 
 const DAY = 86400000;
 const k = () => Math.random().toString(36).slice(2, 9);
@@ -129,11 +131,16 @@ function JobCard({ job, name, onOpen }) {
   const running = jobRunning(job);
   const longRun = (job.tasks || []).some((t) => taskRunning(t) && Date.now() - new Date(t.segments.at(-1).start).getTime() > 8 * 3600000);
   const doneTasks = (job.tasks || []).filter((t) => t.done).length;
+  const { data } = useApp();
+  const lock = lockReason(job);
+  const waited = waitingHours(job);
+  const waitLate = waited > approvalSettings(data.settings).waitHours;
   const late = job.promised && job.promised < new Date().toISOString().slice(0, 16) && !["ready", "delivered"].includes(job.status);
   return (
-    <button type="button" className={`job-card ${running ? "is-running" : ""}`} onClick={onOpen}>
+    <button type="button" className={`job-card ${running ? "is-running" : ""} ${waitLate ? "is-late" : ""}`} onClick={onOpen}>
       <header><span className="plate">{job.plate}</span>{running ? <span className="live-dot" title="Sayaç çalışıyor" /> : null}{job.comeback ? <span className="pill is-bad">Geri dönüş</span> : null}</header>
       <strong>{job.vehicle || "Araç"}</strong>
+      {lock ? <small className={waitLate ? "bad" : "warn"}><Icon name="alert" size={12} /> {pendingApproval(job) ? `Onay bekliyor · ${fmtHours(waited)}${waitLate ? " · müşteriyi arayın" : ""}` : lock}</small> : null}
       {job.complaint ? <small className="job-complaint">{job.complaint}</small> : null}
       <div className="job-meta">
         <span><Icon name="users" size={12} />{name(job.assignee)}</span>
@@ -158,7 +165,7 @@ function JobForm({ initial, onClose, onSaved }) {
     plate: plan?.plate || "", customer: plan?.customer || "", phone: plan?.phone || "", vehicle: [plan?.brand, plan?.vehicleModel].filter(Boolean).join(" "),
     complaint: plan?.note || "", assignee: "", helper: "", promised: "", planId: plan?.id || null,
     tasks: (plan?.labor || []).map((l) => ({ key: k(), name: l.name, frt: String(l.qty ?? frtOf(l.name) ?? "").replace(".", ",") })),
-    comeback: null,
+    comeback: null, gate: true,
   }));
   const set = (key) => (e) => setF({ ...f, [key]: e.target.value });
   const setTask = (key, patch) => setF({ ...f, tasks: f.tasks.map((t) => (t.key === key ? { ...t, ...patch } : t)) });
@@ -169,7 +176,7 @@ function JobForm({ initial, onClose, onSaved }) {
   const save = async () => {
     let saved = null;
     const ok = await run(async () => {
-      saved = await store.saveJob({ ...f, no: f.no || nextNo(), tasks: f.tasks.map((t) => ({ ...t, frt: Number(String(t.frt).replace(",", ".")) || 0 })) }).catch((e) => { if (/permission|insufficient/i.test(e?.message || "")) throw new Error("Kaydedilemedi: Firebase kuralına \"jobs\" izni eklenmeli."); throw e; });
+      saved = await store.saveJob({ ...f, no: f.no || nextNo(), tasks: f.tasks.map((t) => ({ ...t, diag: t.diag ?? DIAG_RE.test(t.name), frt: Number(String(t.frt).replace(",", ".")) || 0 })) }).catch((e) => { if (/permission|insufficient/i.test(e?.message || "")) throw new Error("Kaydedilemedi: Firebase kuralına \"jobs\" izni eklenmeli."); throw e; });
     }, f.id ? "İş kartı güncellendi." : "Araç atölyeye alındı.");
     if (ok && saved) {
       const changed = saved.assignee && (saved.assignee !== initial.assignee || (saved.helper && saved.helper !== initial.helper));
@@ -191,11 +198,12 @@ function JobForm({ initial, onClose, onSaved }) {
         <Field label="Şikâyet / yapılacak" className="span-4"><input value={f.complaint} onChange={set("complaint")} placeholder="ör. ön takımdan ses, periyodik bakım" /></Field>
       </div>
       {!staff.length ? <p className="muted">Usta seçebilmek için önce Atölye → Personel'den ustaları ekleyin.</p> : null}
-      <h4 className="plan-h">İşler <small>FRT: işin standart süresi (saat). Usta sayaçla gerçek süreyi tutar.</small></h4>
+      <h4 className="plan-h">İşler <small>FRT: işin standart süresi (saat). Teşhis dışındaki işler müşteri onayından sonra başlar.</small></h4>
       {f.tasks.map((t) => (
         <div key={t.key} className="task-edit">
           <input value={t.name} onChange={(e) => setTask(t.key, { name: e.target.value, ...(t.frt === "" ? { frt: String(frtOf(e.target.value)).replace(".", ",") } : {}) })} list="ws-jobs" placeholder="İş adı" aria-label="İş adı" />
           <input value={t.frt} onChange={(e) => setTask(t.key, { frt: e.target.value })} inputMode="decimal" placeholder="FRT sa" aria-label="FRT saat" />
+          <label className="diag-check" title="Teşhis işi müşteri onayı beklemeden başlatılabilir"><input type="checkbox" checked={t.diag ?? DIAG_RE.test(t.name)} onChange={(e) => setTask(t.key, { diag: e.target.checked })} />Teşhis</label>
           <button type="button" className="icon-btn sm danger" onClick={() => setF({ ...f, tasks: f.tasks.filter((x) => x.key !== t.key) })} aria-label="Sil"><Icon name="close" size={14} /></button>
         </div>
       ))}
@@ -236,15 +244,17 @@ function JobDetail({ job, onClose, onEdit }) {
   const { byId } = useStaff();
   const waFor = (person) => whatsappLink(person.phone, `Merhaba ${person.name}, sana yeni araç atandı:\n*${job.plate}* ${job.vehicle || ""}\n${job.complaint || (job.tasks || []).map((t) => t.name).join(", ")}${job.promised ? `\nSöz verilen teslim: ${shortTime(job.promised)}` : ""}\nİş kartı: ${window.location.origin}/?job=${job.id}#/atolye`);
   const waPeople = [job.assignee, job.helper].map((id) => byId.get(id)).filter((p) => p?.phone);
-  const allDone = (job.tasks || []).length > 0 && job.tasks.every((t) => t.done);
+  const wanted = (job.tasks || []).filter((t) => !t.refused);
+  const allDone = wanted.length > 0 && wanted.every((t) => t.done) && !lockReason(job);
   const canTake = floor && me && job.assignee !== me.id && me.role === "usta";
   return (
     <Modal wide title={`${job.plate} · ${job.vehicle || "Araç"}`} subtitle={`${job.no} · ${name(job.assignee)}${job.helper ? ` + ${name(job.helper)}` : ""}${job.promised ? ` · söz: ${shortTime(job.promised)}` : ""}`} onClose={onClose}
       footer={<>{!floor ? <Button icon="edit" onClick={onEdit}>Düzenle</Button> : <span />}{canTake ? <Button icon="users" onClick={() => run(() => store.saveJob({ ...job, assignee: me.id }), "İş sana alındı.")}>İşi üstlen</Button> : null}</>}>
       <div className="job-status-bar">
         {BOARD_COLUMNS.map((s) => <button key={s} type="button" className={`st-btn st-${s} ${job.status === s ? "on" : ""}`} onClick={() => (s === "ready" && !qcDone(job) ? toast("Önce kalite kontrol formunu tamamlayın.", "bad") : status(s))}>{JOB_STATUS[s].label}</button>)}
-        {!floor ? <button type="button" className={`st-btn ${job.status === "delivered" ? "on" : ""}`} disabled={job.status !== "ready"} onClick={() => status("delivered")}>Teslim edildi</button> : null}
+        {!floor ? <button type="button" className={`st-btn ${job.status === "delivered" ? "on" : ""}`} disabled={job.status !== "ready" && !allRefused(job)} onClick={() => status("delivered")}>{allRefused(job) ? "Onarımsız teslim et" : "Teslim edildi"}</button> : null}
       </div>
+      <JobApproval job={job} floor={floor} />
       {!floor && waPeople.length ? <div className="wa-row">{waPeople.map((p) => <a key={p.id} className="wa-btn" href={waFor(p)} target="_blank" rel="noreferrer"><Icon name="send" size={14} />{p.name}'a WhatsApp'tan haber ver</a>)}</div> : null}
       {job.complaint ? <p className="job-complaint big"><Icon name="alert" size={14} />{job.complaint}</p> : null}
       {job.comeback ? <p className="price-warn"><Icon name="alert" size={15} />Geri dönüş: {job.comeback.reason}{job.comeback.blame ? ` · önceki işi yapan ${name(job.comeback.blame)}` : ""}</p> : null}
@@ -253,13 +263,14 @@ function JobDetail({ job, onClose, onEdit }) {
         {(job.tasks || []).map((t, i) => {
           const run1 = taskRunning(t);
           const th = taskHours(t);
+          const block = taskBlock(job, t);
           return (
             <li key={t.key || i} className={`${t.done ? "done" : ""} ${run1 ? "running" : ""}`}>
-              <div className="task-info"><strong>{t.name}</strong><small>{fmtHours(th)}{t.frt ? ` / FRT ${fmtHours(t.frt)}` : ""}{run1 ? ` · ${name(t.segments.at(-1).staffId)} çalışıyor` : ""}{t.done ? ` · bitti ${shortTime(t.doneAt)}` : ""}{t.fixedAt ? " · süre düzeltildi" : ""}</small>{isOwner && !run1 ? <button type="button" className="link-btn" onClick={() => fixHours(i, t)}>Süreyi düzelt</button> : null}</div>
+              <div className="task-info"><strong>{t.name}</strong><small>{fmtHours(th)}{t.frt ? ` / FRT ${fmtHours(t.frt)}` : ""}{run1 ? ` · ${name(t.segments.at(-1).staffId)} çalışıyor` : ""}{t.done ? ` · bitti ${shortTime(t.doneAt)}` : ""}{t.fixedAt ? " · süre düzeltildi" : ""}{t.diag ? " · teşhis" : ""}{t.refused ? " · müşteri istemedi" : ""}{t.needsApproval ? " · onay bekliyor" : ""}</small>{isOwner && !run1 ? <button type="button" className="link-btn" onClick={() => fixHours(i, t)}>Süreyi düzelt</button> : null}</div>
               <div className="task-btns">
-                {job.status === "delivered" ? null : t.done ? <button type="button" className="tbtn" onClick={() => timer(i, "undone")}>Geri al</button> : <>
-                  {run1 ? <button type="button" className="tbtn pause" onClick={() => timer(i, "stop")}>Durdur</button> : <button type="button" className="tbtn start" onClick={() => timer(i, "start")}>Başla</button>}
-                  <button type="button" className="tbtn done" onClick={() => timer(i, "done")}><Icon name="check" size={14} />Bitti</button>
+                {job.status === "delivered" || t.refused ? null : t.done ? <button type="button" className="tbtn" onClick={() => timer(i, "undone")}>Geri al</button> : <>
+                  {run1 ? <button type="button" className="tbtn pause" onClick={() => timer(i, "stop")}>Durdur</button> : <button type="button" className="tbtn start" disabled={Boolean(block)} title={block || ""} onClick={() => timer(i, "start")}>Başla</button>}
+                  <button type="button" className="tbtn done" disabled={Boolean(block)} title={block || ""} onClick={() => timer(i, "done")}><Icon name="check" size={14} />Bitti</button>
                 </>}
               </div>
             </li>
@@ -308,6 +319,12 @@ function Today() {
   const due = open.filter((p) => p.expected && p.expected <= today && !inShop.has(p.id));
   const noApproval = open.filter((p) => !p.approval);
   const toCall = jobs.filter((j) => j.status === "ready");
+  const conf = approvalSettings(data.settings);
+  const active = jobs.filter((j) => j.gate && j.status !== "delivered");
+  const waiting = active.filter(pendingApproval).sort((a, b) => waitingHours(b) - waitingHours(a));
+  const toSign = active.filter((j) => !pendingApproval(j) && needsSign(j));
+  const toAsk = active.filter((j) => lockReason(j) && !pendingApproval(j) && !needsSign(j) && !allRefused(j));
+  const anyLate = waiting.some((j) => waitingHours(j) > conf.waitHours);
   const conv = quoteConversion(data.quotes, { from: new Date(Date.now() - days * DAY).toISOString().slice(0, 10) });
   const counts = Object.fromEntries(BOARD_COLUMNS.map((c) => [c, jobs.filter((j) => j.status === c).length]));
   const List = ({ title, items, render, empty, tone }) => (
@@ -321,7 +338,11 @@ function Today() {
       <div className="stats-row">
         {BOARD_COLUMNS.map((c, i) => <Stat key={c} label={JOB_STATUS[c].label} value={counts[c]} tone={c === "ready" && counts[c] ? "ok" : c === "parts" && counts[c] ? "warn" : ""} style={{ "--i": i }} />)}
       </div>
+      {new Date().getFullYear() > conf.year ? <p className="price-warn"><Icon name="alert" size={15} />Islak imza sınırı {conf.year} yılına ait. Yönetici, Ayarlar'dan yeni yılın rakamını girmeli.</p> : null}
       <div className="today-grid">
+        <List title="Müşteri cevabı bekleniyor" tone={anyLate ? "is-bad" : "is-warn"} items={waiting} empty="Cevap bekleyen araç yok." render={(j) => <li key={j.id}><button type="button" className="link-btn" onClick={() => go("atolye", { jobId: j.id })}><b>{j.plate}</b> {j.customer} · <span className={waitingHours(j) > conf.waitHours ? "bad" : ""}>{fmtHours(waitingHours(j))}</span></button>{j.phone ? <a className="call-btn" href={`tel:${j.phone.replace(/\s+/g, "")}`}>Ara</a> : null}</li>} />
+        <List title="Onay istenecek araçlar" tone="is-warn" items={toAsk} empty="Onayı eksik araç yok." render={(j) => <li key={j.id}><button type="button" className="link-btn" onClick={() => go("atolye", { jobId: j.id })}><b>{j.plate}</b> {lockReason(j)} →</button></li>} />
+        <List title="Islak imza alınacak" tone="is-bad" items={toSign} empty="Eksik imza yok." render={(j) => <li key={j.id}><button type="button" className="link-btn" onClick={() => go("atolye", { jobId: j.id })}><b>{j.plate}</b> {j.customer} →</button></li>} />
         <List title="Teslime hazır · müşteriyi ara" tone="is-ok" items={toCall} empty="Teslime hazır araç yok." render={(j) => <li key={j.id}><span><b>{j.plate}</b> {j.vehicle} · {j.customer || "—"}</span>{j.phone ? <a className="call-btn" href={`tel:${j.phone.replace(/\s+/g, "")}`}>Ara {j.phone}</a> : <small className="muted">telefon yok</small>}</li>} />
         <List title="Parçası tamam · atölyeye alınabilir" items={ready} empty="Parçası tamamlanan bekleyen tespit yok." render={(p) => <li key={p.id}><span><b>{p.plate}</b> {[p.brand, p.vehicleModel].filter(Boolean).join(" ")} · {p.customer}</span><button type="button" className="link-btn" onClick={() => go("atolye", { fromPlan: p.id })}>Atölyeye al →</button></li>} />
         <List title="Bugün gelecek / gecikmiş" tone="is-warn" items={due} empty="Bugüne planlı araç yok." render={(p) => <li key={p.id}><span><b>{p.plate}</b> {p.customer} · {dateLabel(p.expected)}</span>{p.phone ? <a className="call-btn" href={`tel:${p.phone.replace(/\s+/g, "")}`}>Ara</a> : null}</li>} />

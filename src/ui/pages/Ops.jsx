@@ -1,3 +1,4 @@
+import { ApprovalSettings } from "./JobApproval.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Empty, Icon, PageHead, Stat } from "../kit.jsx";
 import { useApp } from "../context.js";
@@ -245,6 +246,7 @@ export function SettingsPage() {
           </ul>
         </section>
       ) : <section className="panel pad"><p className="muted">Kullanıcı yönetimi yalnızca yönetici hesabında görünür.</p></section>}
+      {isOwner ? <ApprovalSettings /> : null}
     </div>
   );
 }

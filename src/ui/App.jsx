@@ -237,6 +237,6 @@ export function App({ createStore, demo }) {
   else if (auth.state === "signedout") screen = <LoginScreen />;
   else if (auth.state === "verify") screen = <VerifyScreen user={auth.user} onChecked={async (u) => { const acc = await getAccess(u); setAuth({ state: acc.ok ? "ready" : "noaccess", user: u, role: acc.role }); }} />;
   else if (auth.state === "noaccess") screen = <NoAccessScreen user={auth.user} />;
-  else screen = <Shell store={store} user={auth.user} role={auth.role} />;
+  else screen = <>{demo ? <div className="demo-roles"><b>Önizleme, örnek veriler.</b>{["danisman", "usta", "yonetici"].map((r) => <button key={r} type="button" aria-pressed={auth.role === r} onClick={() => setAuth({ ...auth, role: r })}>{ROLES[r].label}</button>)}</div> : null}<Shell key={auth.role} store={store} user={auth.user} role={auth.role} /></>;
   return <>{screen}<CarIntro /></>;
 }

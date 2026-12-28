@@ -1196,3 +1196,23 @@ td.num.stack { text-align: right; } td.num.stack > * { justify-content: flex-end
 .score-days { display: flex; align-items: flex-end; gap: 3px; height: 22px; margin-top: 4px; }
 .score-days i { width: 10px; height: var(--h); border-radius: 2px; background: var(--ok); opacity: 0.85; }
 .score-days i.sun { background: var(--line-2); }
+
+/* iş kartında müşteri onayı */
+.approval-box { display: grid; gap: 10px; margin: 0 0 14px; }
+.go-light { display: grid; gap: 2px; padding: 14px 16px; border-radius: var(--r); color: #fff; font-size: 14px; } .go-light b { font-family: var(--display); font-size: 21px; line-height: 1.1; }
+.go-light.is-stop { background: #b91c2c; } .go-light.is-go { background: #0b6b4a; }
+.approval-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.approval { display: grid; gap: 7px; padding: 12px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--surface-2); } .approval.cancelled { opacity: 0.65; }
+.approval header, .approval li, .approval-total, .decision { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .approval header .pill { flex: none; }
+.approval ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; } .approval li b { white-space: nowrap; } .approval li.no span { text-decoration: line-through; color: var(--text-3); } .approval li em, .approval li svg { color: var(--warn); font-style: normal; font-size: 12px; margin-right: 4px; }
+.approval q { padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface); overflow-wrap: anywhere; } .approval .link-btn { justify-self: start; }
+.approval-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 8px; align-items: end; margin-bottom: 10px; }
+.approval-total { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--line-2); font-size: 16px; } .approval-msg { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; padding: 14px; border-radius: var(--r-sm); background: var(--surface-2); }
+.decision { padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; } .decision > div { display: flex; gap: 6px; } .tbtn.refuse { background: #b91c2c; border-color: #b91c2c; color: #fff; } .tbtn:disabled { opacity: 0.35; }
+.diag-check { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; font-size: 13px; white-space: nowrap; } .diag-check input { width: 18px; height: 18px; flex: none; padding: 0; }
+.task-edit { grid-template-columns: minmax(0, 1fr) 80px auto auto; }
+.job-card.is-late { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 14%, transparent); }
+.demo-roles { position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; background: #ffd43b; color: #17191d; } .demo-roles button { min-height: 40px; padding: 0 12px; border-radius: 8px; border: 1.5px solid #17191d; background: none; } .demo-roles button[aria-pressed="true"] { background: #17191d; color: #fff; }
+@media (max-width: 640px) { .approval-row { grid-template-columns: 1fr 1fr; padding: 10px; border-radius: var(--r-sm); background: var(--surface-2); } .approval-row .name { grid-column: 1 / -1; } .diag-check { white-space: normal; } }
+/* telefonda iş panosu ekrandan taşmasın */
+@media (max-width: 700px) { .page, .stage { grid-template-columns: minmax(0, 1fr); } .board-head > * { min-width: 0; max-width: 100%; } }
